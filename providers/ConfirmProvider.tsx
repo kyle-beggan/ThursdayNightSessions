@@ -1,7 +1,9 @@
 'use client';
 
-import React, { createContext, useContext, useState, useCallback, ReactNode } from 'react';
-import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import React, { createContext, useContext, useState, useCallback, useMemo, useRef, ReactNode } from 'react';
+import dynamic from 'next/dynamic';
+
+const ConfirmDialog = dynamic(() => import('@/components/ui/ConfirmDialog'), { ssr: false });
 
 interface ConfirmOptions {
     title?: string;
@@ -20,30 +22,34 @@ const ConfirmContext = createContext<ConfirmContextType | undefined>(undefined);
 export function ConfirmProvider({ children }: { children: ReactNode }) {
     const [dialogConfig, setDialogConfig] = useState<ConfirmOptions | null>(null);
     const [isOpen, setIsOpen] = useState(false);
-    const [resolver, setResolver] = useState<((value: boolean) => void) | null>(null);
+    const resolverRef = useRef<((value: boolean) => void) | null>(null);
 
     const confirm = useCallback((options: ConfirmOptions) => {
         setDialogConfig(options);
         setIsOpen(true);
         return new Promise<boolean>((resolve) => {
-            setResolver(() => resolve);
+            resolverRef.current = resolve;
         });
     }, []);
 
-    const handleConfirm = () => {
-        if (resolver) resolver(true);
+    const handleConfirm = useCallback(() => {
+        resolverRef.current?.(true);
+        resolverRef.current = null;
         setIsOpen(false);
-    };
+    }, []);
 
-    const handleCancel = () => {
-        if (resolver) resolver(false);
+    const handleCancel = useCallback(() => {
+        resolverRef.current?.(false);
+        resolverRef.current = null;
         setIsOpen(false);
-    };
+    }, []);
+
+    const value = useMemo(() => ({ confirm }), [confirm]);
 
     return (
-        <ConfirmContext.Provider value={{ confirm }}>
+        <ConfirmContext.Provider value={value}>
             {children}
-            {dialogConfig && (
+            {dialogConfig && isOpen && (
                 <ConfirmDialog
                     isOpen={isOpen}
                     title={dialogConfig.title}

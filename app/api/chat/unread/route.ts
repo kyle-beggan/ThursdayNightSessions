@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
+import { supabaseAdmin } from '@/lib/supabase/admin';
 
 export async function GET() {
     try {
@@ -11,38 +11,24 @@ export async function GET() {
             return NextResponse.json({ count: 0 });
         }
 
-        // Initialize admin client to bypass RLS
-        const supabaseAdmin = createClient(
-            process.env.NEXT_PUBLIC_SUPABASE_URL!,
-            process.env.SUPABASE_SERVICE_ROLE_KEY!,
-            {
-                auth: {
-                    autoRefreshToken: false,
-                    persistSession: false
-                }
-            }
-        );
-
-        // Fetch user's last_sign_in_at
-        const { data: userData } = await supabaseAdmin
-            .from('users')
-            .select('last_sign_in_at')
-            .eq('id', session.user.id)
-            .single();
+        // Fetch user's last_sign_in_at and global read receipt in parallel
+        const [{ data: userData }, { data: readReceipt }] = await Promise.all([
+            supabaseAdmin
+                .from('users')
+                .select('last_sign_in_at')
+                .eq('id', session.user.id)
+                .single(),
+            supabaseAdmin
+                .from('chat_read_receipts')
+                .select('last_read_at')
+                .eq('user_id', session.user.id)
+                .is('session_id', null)
+                .single(),
+        ]);
 
         const lastSignInAt = userData?.last_sign_in_at;
-
-        // Fetch global read receipt
-        const { data: readReceipt } = await supabaseAdmin
-            .from('chat_read_receipts')
-            .select('last_read_at')
-            .eq('user_id', session.user.id)
-            .is('session_id', null)
-            .single();
-
         let thresholdRaw = lastSignInAt;
         if (readReceipt?.last_read_at) {
-            // If read receipt is newer than sign in (or sign in is null), use receipt
             if (!lastSignInAt || new Date(readReceipt.last_read_at) > new Date(lastSignInAt)) {
                 thresholdRaw = readReceipt.last_read_at;
             }
@@ -52,7 +38,6 @@ export async function GET() {
             return NextResponse.json({ count: 0 });
         }
 
-        // Count global messages (session_id is null) created after threshold
         const { count, error } = await supabaseAdmin
             .from('chat_messages')
             .select('*', { count: 'exact', head: true })

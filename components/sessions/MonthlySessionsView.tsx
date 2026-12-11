@@ -1,14 +1,16 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import { SessionWithDetails } from '@/lib/types';
 import SessionIndicator from '../calendar/SessionIndicator';
-import SessionModal from '../calendar/SessionModal';
-import DeleteSessionModal from '../admin/DeleteSessionModal';
 import { useToast } from '@/hooks/useToast';
 import { useConfirm } from '@/providers/ConfirmProvider';
 import { FaChevronDown } from 'react-icons/fa';
 import { format } from 'date-fns';
+
+const SessionModal = dynamic(() => import('../calendar/SessionModal'), { ssr: false });
+const DeleteSessionModal = dynamic(() => import('../admin/DeleteSessionModal'), { ssr: false });
 
 interface MonthlySessionsViewProps {
     sessions: SessionWithDetails[];
@@ -32,27 +34,7 @@ export default function MonthlySessionsView({ sessions, onRefresh }: MonthlySess
     const [isPastCollapsed, setIsPastCollapsed] = useState(true);
     const currentYear = new Date().getFullYear();
 
-    const handleDeleteSession = async (session: SessionWithDetails) => {
-        const confirmedPlayers = session.commitments?.filter(c => !c.status || c.status === 'confirmed') || [];
-
-        if (confirmedPlayers.length > 0) {
-            setSessionToDelete(session);
-            return;
-        }
-
-        if (!await confirm({
-            title: 'Delete Session',
-            message: `Are you sure you want to delete the session on ${format(new Date(session.date + 'T00:00:00'), 'MMMM do, yyyy')}?`,
-            confirmLabel: 'Delete',
-            variant: 'danger'
-        })) {
-            return;
-        }
-
-        await performDeleteSession(session.id);
-    };
-
-    const performDeleteSession = async (id: string, message?: string) => {
+    const performDeleteSession = useCallback(async (id: string, message?: string) => {
         setIsDeletingSession(true);
         try {
             const response = await fetch(`/api/sessions/${id}`, {
@@ -76,40 +58,69 @@ export default function MonthlySessionsView({ sessions, onRefresh }: MonthlySess
         } finally {
             setIsDeletingSession(false);
         }
-    };
+    }, [onRefresh, toast]);
 
-    // Compute most recent and next upcoming sessions
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const handleDeleteSession = useCallback(async (session: SessionWithDetails) => {
+        const confirmedPlayers = session.commitments?.filter(c => !c.status || c.status === 'confirmed') || [];
 
-    const sortedSessions = [...sessions].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-    const nextUpcomingSession = sortedSessions.find(s => new Date(s.date) >= today);
-    const mostRecentPastSession = [...sortedSessions].reverse().find(s => new Date(s.date) < today);
+        if (confirmedPlayers.length > 0) {
+            setSessionToDelete(session);
+            return;
+        }
 
-    // Separate past and upcoming sessions
-    const upcomingSessions = sessions.filter(session => new Date(session.date) >= today);
-    const pastSessions = sessions.filter(session => new Date(session.date) < today);
+        if (!await confirm({
+            title: 'Delete Session',
+            message: `Are you sure you want to delete the session on ${format(new Date(session.date + 'T00:00:00'), 'MMMM do, yyyy')}?`,
+            confirmLabel: 'Delete',
+            variant: 'danger'
+        })) {
+            return;
+        }
 
-    // Helper to group and sort sessions by month
-    const groupSessionsByMonth = (sessionList: SessionWithDetails[]) => {
-        const grouped = sessionList.reduce((acc, session) => {
-            const sessionDate = new Date(session.date);
-            const monthIndex = sessionDate.getUTCMonth();
-            if (!acc[monthIndex]) acc[monthIndex] = [];
-            acc[monthIndex].push(session);
-            return acc;
-        }, {} as Record<number, SessionWithDetails[]>);
+        await performDeleteSession(session.id);
+    }, [confirm, performDeleteSession]);
 
-        Object.keys(grouped).forEach(monthIndex => {
-            grouped[Number(monthIndex)].sort((a, b) =>
-                new Date(a.date).getTime() - new Date(b.date).getTime()
-            );
-        });
-        return grouped;
-    };
+    // Memoize session sorting & month grouping so modal/accordion toggles don't re-sort all sessions
+    const {
+        nextUpcomingSession,
+        mostRecentPastSession,
+        upcomingSessionsByMonth,
+        pastSessionsByMonth,
+    } = useMemo(() => {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const todayMs = today.getTime();
 
-    const upcomingSessionsByMonth = groupSessionsByMonth(upcomingSessions);
-    const pastSessionsByMonth = groupSessionsByMonth(pastSessions);
+        const sorted = [...sessions].sort(
+            (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+        );
+
+        let nextUpcoming: SessionWithDetails | undefined;
+        let mostRecentPast: SessionWithDetails | undefined;
+        const upcomingByMonth: Record<number, SessionWithDetails[]> = {};
+        const pastByMonth: Record<number, SessionWithDetails[]> = {};
+
+        for (const s of sorted) {
+            const d = new Date(s.date);
+            const monthIndex = d.getUTCMonth();
+            if (d.getTime() >= todayMs) {
+                if (!nextUpcoming) nextUpcoming = s;
+                if (!upcomingByMonth[monthIndex]) upcomingByMonth[monthIndex] = [];
+                upcomingByMonth[monthIndex].push(s);
+            } else {
+                mostRecentPast = s;
+                if (!pastByMonth[monthIndex]) pastByMonth[monthIndex] = [];
+                pastByMonth[monthIndex].push(s);
+            }
+        }
+
+        return {
+            nextUpcomingSession: nextUpcoming,
+            mostRecentPastSession: mostRecentPast,
+            upcomingSessionsByMonth: upcomingByMonth,
+            pastSessionsByMonth: pastByMonth,
+        };
+    }, [sessions]);
 
     // Update selected session when sessions list changes (e.g. after refresh)
     // This keeps the modal data fresh without closing it

@@ -5,8 +5,10 @@ import Link from 'next/link';
 import { useSession, signOut } from 'next-auth/react';
 import { Menu, Transition } from '@headlessui/react';
 import { Fragment, useState, useEffect } from 'react';
-import CreateSessionModal from '@/components/admin/CreateSessionModal';
+import dynamic from 'next/dynamic';
 import { useTheme } from '@/providers/ThemeProvider';
+
+const CreateSessionModal = dynamic(() => import('@/components/admin/CreateSessionModal'), { ssr: false });
 
 export default function Header() {
     const { data: session } = useSession();
@@ -65,6 +67,7 @@ export default function Header() {
                                 alt="Sleepy Hollows Studios"
                                 width={50}
                                 height={50}
+                                priority
                                 className={`rounded-lg w-[35px] h-[35px] md:w-[50px] md:h-[50px] ${mounted && theme === 'light' ? 'invert' : ''}`}
                             />
                             <div className="text-center">
@@ -86,6 +89,7 @@ export default function Header() {
                                                     src={session.user.image}
                                                     alt="Avatar"
                                                     fill
+                                                    sizes="32px"
                                                     className="object-cover"
                                                 />
                                             ) : (
@@ -156,13 +160,15 @@ export default function Header() {
                     </div>
                 </div>
             </header>
-            <CreateSessionModal
-                isOpen={isCreateModalOpen}
-                onClose={() => setIsCreateModalOpen(false)}
-                onSessionCreated={() => {
-                    window.location.reload();
-                }}
-            />
+            {isCreateModalOpen && (
+                <CreateSessionModal
+                    isOpen={isCreateModalOpen}
+                    onClose={() => setIsCreateModalOpen(false)}
+                    onSessionCreated={() => {
+                        window.location.reload();
+                    }}
+                />
+            )}
         </>
     );
 }

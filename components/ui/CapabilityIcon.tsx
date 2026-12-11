@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { ICON_MAP } from '@/lib/icons';
 
 interface CapabilityIconProps {
@@ -24,7 +25,7 @@ const CapabilityIcon: React.FC<CapabilityIconProps> = ({ capability, className =
         // If it looks like a path (starts with /) or url (http/https), render as Image
         if (dbIcon.startsWith('/') || dbIcon.startsWith('http')) {
             // eslint-disable-next-line @next/next/no-img-element
-            return <img src={dbIcon} alt={name} className={`${className} object-contain`} />;
+            return <img src={dbIcon} alt={name} loading="lazy" decoding="async" className={`${className} object-contain`} />;
         }
 
         // Check if it matches our new icon usage
@@ -201,4 +202,4 @@ const CapabilityIcon: React.FC<CapabilityIconProps> = ({ capability, className =
     return <span className={className}>{dbIcon || '🎵'}</span>;
 };
 
-export default CapabilityIcon;
+export default memo(CapabilityIcon);

@@ -1,15 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
 import OpenAI from 'openai';
 
-// Initialize OpenAI client
-const openai = new OpenAI({
-    apiKey: process.env.OPENAI_API_KEY,
-});
+let openaiInstance: OpenAI | null = null;
+function getOpenAI(): OpenAI | null {
+    if (!process.env.OPENAI_API_KEY) return null;
+    if (!openaiInstance) {
+        openaiInstance = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    }
+    return openaiInstance;
+}
 
 export async function GET(request: NextRequest) {
-    console.log('[API] /songs/lookup called');
+    const session = await getServerSession(authOptions);
+    if (!session?.user) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
 
-    if (!process.env.OPENAI_API_KEY) {
+    const openai = getOpenAI();
+    if (!openai) {
         console.error('[API] Error: OPENAI_API_KEY is missing');
         return NextResponse.json({ error: 'Server configuration error: Missing OpenAI API Key' }, { status: 500 });
     }
@@ -32,20 +42,17 @@ export async function GET(request: NextRequest) {
             - youtube_url: string (the official youtube URL if known with high confidence, otherwise a search query link like "https://www.youtube.com/results?search_query=${encodeURIComponent((title + ' ' + artist).trim())}")
         `;
 
-        console.log('[API] Sending song lookup prompt to OpenAI...');
         const completion = await openai.chat.completions.create({
-            messages: [{ role: "user", content: prompt }],
-            model: "gpt-3.5-turbo",
+            messages: [{ role: 'user', content: prompt }],
+            model: 'gpt-3.5-turbo',
         });
 
         const content = completion.choices[0].message.content;
-        console.log('[API] OpenAI response received:', content);
 
         if (!content) {
             return NextResponse.json({ error: 'Failed to lookup song details' }, { status: 500 });
         }
 
-        // Clean up potential markdown code block artifacts
         const jsonString = content.replace(/```json/g, '').replace(/```/g, '').trim();
 
         try {
@@ -55,16 +62,14 @@ export async function GET(request: NextRequest) {
             console.error('JSON Parse Error:', parseError, 'Content:', content);
             return NextResponse.json({ error: 'Failed to parse AI response' }, { status: 500 });
         }
-
     } catch (error: unknown) {
         console.error('Error in GET /api/songs/lookup:', error);
 
         const err = error as { status?: number; message?: string };
 
-        // Handle OpenAI Quota Exceeded
         if (err?.status === 429) {
             return NextResponse.json(
-                { error: "This feature costs actual money. Need to add credits to OpenAI account for this to work." },
+                { error: 'This feature costs actual money. Need to add credits to OpenAI account for this to work.' },
                 { status: 429 }
             );
         }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import Button from '@/components/ui/Button';
 import Image from 'next/image';
 import { useToast } from '@/hooks/useToast';
@@ -19,6 +19,12 @@ export default function UploadPhotoModal({ isOpen, onClose, sessionId, onUploadC
     const [isUploading, setIsUploading] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const toast = useToast();
+
+    useEffect(() => {
+        return () => {
+            if (previewUrl) URL.revokeObjectURL(previewUrl);
+        };
+    }, [previewUrl]);
 
     const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files && e.target.files[0]) {
@@ -101,6 +107,8 @@ export default function UploadPhotoModal({ isOpen, onClose, sessionId, onUploadC
                                 src={previewUrl}
                                 alt="Preview"
                                 fill
+                                sizes="(max-width: 768px) 100vw, 600px"
+                                unoptimized
                                 className="object-contain"
                             />
                         )}

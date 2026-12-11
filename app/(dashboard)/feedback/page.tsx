@@ -53,11 +53,12 @@ export default function FeedbackPage() {
         }
     }, []);
 
+    const userId = session?.user?.id;
     useEffect(() => {
-        if (session?.user) {
+        if (userId) {
             fetchFeedback();
         }
-    }, [session, fetchFeedback]);
+    }, [userId, fetchFeedback]);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();

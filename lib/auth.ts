@@ -1,20 +1,7 @@
 import type { NextAuthOptions } from "next-auth";
 import GoogleProvider from "next-auth/providers/google";
 import FacebookProvider from "next-auth/providers/facebook";
-import { createClient } from "@supabase/supabase-js";
-
-// Create Supabase admin client for user management
-const supabaseAdmin = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    {
-        auth: {
-            autoRefreshToken: false,
-            persistSession: false
-        }
-    }
-);
-
+import { supabaseAdmin } from '@/lib/supabase/admin';
 export const authOptions: NextAuthOptions = {
     providers: [
         GoogleProvider({

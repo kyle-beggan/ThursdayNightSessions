@@ -1,13 +1,15 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import { useSession } from 'next-auth/react';
 import MonthlySessionsView from '@/components/sessions/MonthlySessionsView';
 import { SessionWithDetails } from '@/lib/types';
 import Button from '@/components/ui/Button';
-import CreateSessionModal from '@/components/admin/CreateSessionModal';
-import BroadcastSMSModal from '@/components/admin/BroadcastSMSModal';
 import { useToast } from '@/hooks/useToast';
+
+const CreateSessionModal = dynamic(() => import('@/components/admin/CreateSessionModal'), { ssr: false });
+const BroadcastSMSModal = dynamic(() => import('@/components/admin/BroadcastSMSModal'), { ssr: false });
 
 export default function DashboardPage() {
     const { data: session } = useSession();
@@ -18,7 +20,7 @@ export default function DashboardPage() {
     const [isBroadcastModalOpen, setIsBroadcastModalOpen] = useState(false);
     const [isSendingBroadcast, setIsSendingBroadcast] = useState(false);
 
-    const fetchSessions = async () => {
+    const fetchSessions = useCallback(async () => {
         try {
             const response = await fetch('/api/sessions');
             if (response.ok) {
@@ -30,7 +32,7 @@ export default function DashboardPage() {
         } finally {
             setIsLoading(false);
         }
-    };
+    }, []);
 
     const handleSendBroadcast = async (message: string) => {
         setIsSendingBroadcast(true);
@@ -64,7 +66,7 @@ export default function DashboardPage() {
 
     useEffect(() => {
         fetchSessions();
-    }, []);
+    }, [fetchSessions]);
 
     if (isLoading) {
         return (
@@ -99,21 +101,25 @@ export default function DashboardPage() {
             </div>
             <MonthlySessionsView sessions={sessions} onRefresh={fetchSessions} />
 
-            <CreateSessionModal
-                isOpen={isCreateModalOpen}
-                onClose={() => setIsCreateModalOpen(false)}
-                onSessionCreated={() => {
-                    fetchSessions();
-                    setIsCreateModalOpen(false);
-                }}
-            />
+            {isCreateModalOpen && (
+                <CreateSessionModal
+                    isOpen={isCreateModalOpen}
+                    onClose={() => setIsCreateModalOpen(false)}
+                    onSessionCreated={() => {
+                        fetchSessions();
+                        setIsCreateModalOpen(false);
+                    }}
+                />
+            )}
 
-            <BroadcastSMSModal
-                isOpen={isBroadcastModalOpen}
-                onClose={() => setIsBroadcastModalOpen(false)}
-                onSend={handleSendBroadcast}
-                isSending={isSendingBroadcast}
-            />
+            {isBroadcastModalOpen && (
+                <BroadcastSMSModal
+                    isOpen={isBroadcastModalOpen}
+                    onClose={() => setIsBroadcastModalOpen(false)}
+                    onSend={handleSendBroadcast}
+                    isSending={isSendingBroadcast}
+                />
+            )}
         </div>
     );
 }

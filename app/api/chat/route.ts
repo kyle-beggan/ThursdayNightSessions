@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { createAdminClient } from '@/lib/supabase/admin';
+import { supabaseAdmin } from '@/lib/supabase/admin';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 
@@ -15,10 +15,7 @@ export async function GET(request: Request) {
     const sessionId = searchParams.get('sessionId');
 
     try {
-        // Use Admin Client to bypass RLS since we've already authenticated via NextAuth
-        const supabase = createAdminClient();
-
-        let query = supabase
+        let query = supabaseAdmin
             .from('chat_messages')
             .select(`
                 id,
@@ -77,10 +74,8 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Content is required' }, { status: 400 });
     }
 
-    const supabase = createAdminClient();
-
     try {
-        const { data, error } = await supabase
+        const { data, error } = await supabaseAdmin
             .from('chat_messages')
             .insert({
                 content,
@@ -91,7 +86,6 @@ export async function POST(request: NextRequest) {
                 *,
                 users (
                     id,
-                    name,
                     name,
                     email,
                     avatar_url: image

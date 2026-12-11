@@ -52,36 +52,44 @@ export default function AnalyticsPage() {
     const [endDate, setEndDate] = useState('');
 
     useEffect(() => {
+        const controller = new AbortController();
         const fetchData = async () => {
             setLoading(true);
             try {
-                // If we don't have start/end dates yet, fetch without them to get the defaults from the server
                 const query = new URLSearchParams();
                 if (startDate) query.append('startDate', startDate);
                 if (endDate) query.append('endDate', endDate);
 
-                const res = await fetch(`/api/analytics?${query.toString()}`);
+                const res = await fetch(`/api/analytics?${query.toString()}`, {
+                    signal: controller.signal,
+                });
                 if (res.ok) {
                     const result = await res.json();
 
-                    // If this is the initial load and no dates were set, set them based on the meta data
                     if (!startDate && !endDate && result.meta?.allTime) {
                         setStartDate(result.meta.allTime.start.split('T')[0]);
-                        setEndDate(result.meta.allTime.nextSession
-                            ? result.meta.allTime.nextSession.split('T')[0]
-                            : result.meta.allTime.end.split('T')[0]);
+                        setEndDate(
+                            result.meta.allTime.nextSession
+                                ? result.meta.allTime.nextSession.split('T')[0]
+                                : result.meta.allTime.end.split('T')[0]
+                        );
                     }
 
                     setData(result);
                 }
             } catch (error) {
-                console.error('Failed to fetch analytics:', error);
+                if ((error as Error).name !== 'AbortError') {
+                    console.error('Failed to fetch analytics:', error);
+                }
             } finally {
-                setLoading(false);
+                if (!controller.signal.aborted) {
+                    setLoading(false);
+                }
             }
         };
 
         fetchData();
+        return () => controller.abort();
     }, [startDate, endDate]);
 
     const formatDate = (d: Date) => {

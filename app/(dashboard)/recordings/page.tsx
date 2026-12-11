@@ -1,13 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Button from '@/components/ui/Button';
 import { useSortableData } from '@/hooks/useSortableData';
 import { useSession } from 'next-auth/react';
 import CapabilityIcon from '@/components/ui/CapabilityIcon';
 import { useToast } from '@/hooks/useToast';
 import { useConfirm } from '@/providers/ConfirmProvider';
-import RecordingCommentsModal from '@/components/recordings/RecordingCommentsModal';
+
+const RecordingCommentsModal = dynamic(() => import('@/components/recordings/RecordingCommentsModal'), { ssr: false });
 
 interface Player {
     name: string;
@@ -328,15 +330,17 @@ export default function RecordingsPage() {
                     </table>
                 </div>
             </div>
-            <RecordingCommentsModal
-                isOpen={isCommentsModalOpen}
-                onClose={() => {
-                    setIsCommentsModalOpen(false);
-                    setSelectedRecordingForComments(null);
-                }}
-                recording={selectedRecordingForComments}
-                onCommentAdded={fetchRecordings}
-            />
+            {isCommentsModalOpen && (
+                <RecordingCommentsModal
+                    isOpen={isCommentsModalOpen}
+                    onClose={() => {
+                        setIsCommentsModalOpen(false);
+                        setSelectedRecordingForComments(null);
+                    }}
+                    recording={selectedRecordingForComments}
+                    onCommentAdded={fetchRecordings}
+                />
+            )}
         </div>
     );
 }

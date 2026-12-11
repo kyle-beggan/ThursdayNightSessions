@@ -61,7 +61,7 @@ export default function RemindPreviewModal({ isOpen, onClose, session, onSend, i
         <Modal
             isOpen={isOpen}
             onClose={onClose}
-            title="Preview SMS Reminder"
+            title="Preview Text Message"
             size="lg"
         >
             <div className="space-y-4">

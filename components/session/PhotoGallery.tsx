@@ -162,12 +162,14 @@ export default function PhotoGallery({ sessionId, onUpdate }: { sessionId: strin
                 </div>
             )}
 
-            <UploadPhotoModal
-                isOpen={isUploadModalOpen}
-                onClose={() => setIsUploadModalOpen(false)}
-                sessionId={sessionId}
-                onUploadComplete={handleUploadComplete}
-            />
+            {isUploadModalOpen && (
+                <UploadPhotoModal
+                    isOpen={isUploadModalOpen}
+                    onClose={() => setIsUploadModalOpen(false)}
+                    sessionId={sessionId}
+                    onUploadComplete={handleUploadComplete}
+                />
+            )}
 
             {/* Simple Lightbox Modal */}
             {selectedPhoto && (
@@ -188,9 +190,10 @@ export default function PhotoGallery({ sessionId, onUpdate }: { sessionId: strin
                             src={getPhotoUrl(selectedPhoto.storage_path)}
                             alt="Session photo full"
                             fill
+                            sizes="100vw"
                             className="object-contain"
                             priority
-                            quality={100}
+                            quality={90}
                         />
                     </div>
                 </div>

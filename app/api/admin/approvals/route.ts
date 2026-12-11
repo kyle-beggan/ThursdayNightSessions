@@ -1,18 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
-import { createClient } from '@supabase/supabase-js';
-
-const supabaseAdmin = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    {
-        auth: {
-            autoRefreshToken: false,
-            persistSession: false
-        }
-    }
-);
+import { supabaseAdmin } from '@/lib/supabase/admin';
 
 // POST /api/admin/approvals - Approve or reject users
 export async function POST(request: Request) {
@@ -36,7 +25,6 @@ export async function POST(request: Request) {
 
         const newStatus = action === 'approve' ? 'approved' : 'rejected';
 
-        // Update user status
         const { data: updatedUsers, error: updateError } = await supabaseAdmin
             .from('users')
             .update({ status: newStatus })
@@ -48,31 +36,29 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Failed to update users' }, { status: 500 });
         }
 
-        // If approving and capabilities are provided, assign them
+        // Batch delete + batch insert capabilities instead of N+1 loop
         if (action === 'approve' && capabilities && Array.isArray(capabilities) && capabilities.length > 0) {
-            for (const userId of userIds) {
-                // Remove existing capabilities
-                await supabaseAdmin
-                    .from('user_capabilities')
-                    .delete()
-                    .eq('user_id', userId);
+            await supabaseAdmin
+                .from('user_capabilities')
+                .delete()
+                .in('user_id', userIds);
 
-                // Add new capabilities
-                const capabilityRecords = capabilities.map(capId => ({
+            const capabilityRecords = userIds.flatMap((userId: string) =>
+                capabilities.map((capId: string) => ({
                     user_id: userId,
-                    capability_id: capId
-                }));
+                    capability_id: capId,
+                }))
+            );
 
-                await supabaseAdmin
-                    .from('user_capabilities')
-                    .insert(capabilityRecords);
-            }
+            await supabaseAdmin
+                .from('user_capabilities')
+                .insert(capabilityRecords);
         }
 
         return NextResponse.json({
             success: true,
             updatedUsers,
-            message: `Successfully ${action}d ${userIds.length} user(s)`
+            message: `Successfully ${action}d ${userIds.length} user(s)`,
         });
     } catch (error) {
         console.error('Error in POST /api/admin/approvals:', error);

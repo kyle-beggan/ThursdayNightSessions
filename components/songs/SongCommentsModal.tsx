@@ -143,6 +143,7 @@ export default function SongCommentsModal({ isOpen, onClose, song, onCommentAdde
                                             src={comment.user.image}
                                             alt={comment.user.name}
                                             fill
+                                            sizes="32px"
                                             className="object-cover"
                                         />
                                     ) : (

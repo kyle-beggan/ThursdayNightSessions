@@ -2,8 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 
-export async function middleware(req: NextRequest) {
-    const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
+export async function proxy(req: NextRequest) {
     const { pathname } = req.nextUrl;
     const host = req.headers.get('host') || '';
     const isBaseDomain = host === 'sleepyhollows.com' || host === 'www.sleepyhollows.com';
@@ -13,24 +12,28 @@ export async function middleware(req: NextRequest) {
         return NextResponse.rewrite(new URL('/landing', req.url));
     }
 
-    // 1. Public Paths (No Auth Required)
-    const isPublicPath =
+    // Public paths that never need token verification
+    const isUnconditionalPublicPath =
         pathname === '/landing' ||
-        pathname === '/login' ||
         pathname === '/terms' ||
         pathname === '/privacy' ||
         pathname === '/sms-opt-in' ||
         pathname.startsWith('/api/auth') ||
         pathname === '/logo.png' ||
-        pathname.startsWith('/_next'); // Next.js assets
+        pathname.startsWith('/_next');
 
-    if (isPublicPath) {
-        // If user is already logged in and tries to go to login, redirect to dashboard or proper page
-        if (token && pathname === '/login') {
+    if (isUnconditionalPublicPath) {
+        return NextResponse.next();
+    }
+
+    const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
+
+    // Login path: redirect authenticated users to their destination
+    if (pathname === '/login') {
+        if (token) {
             if (token.status === 'pending') {
                 return NextResponse.redirect(new URL('/pending', req.url));
             }
-            // For approved users, checking phone requirement
             if (!token.phone) {
                 return NextResponse.redirect(new URL('/profile', req.url));
             }
@@ -39,52 +42,40 @@ export async function middleware(req: NextRequest) {
         return NextResponse.next();
     }
 
-    // 2. Unauthenticated Users -> Redirect to Login
+    // Unauthenticated users -> redirect to login
     if (!token) {
-        // If on base domain, we might want to redirect to tns subdomain for login, 
-        // but for now let's keep it on the same domain to avoid confusion.
         return NextResponse.redirect(new URL('/login', req.url));
     }
 
-    // 3. Authenticated Logic
     const userStatus = token.status as string;
 
-    // Case: Approved/Admin User
+    // Approved / Admin users
     if (userStatus === 'approved' || userStatus === 'admin') {
         const hasPhone = !!token.phone;
 
-        // If missing phone number, force redirect to /profile
         if (!hasPhone && pathname !== '/profile' && !pathname.startsWith('/api')) {
             return NextResponse.redirect(new URL('/profile', req.url));
         }
 
-        // If approved user tries to go to /pending, redirect to dashboard
         if (pathname === '/pending') {
             return NextResponse.redirect(new URL('/dashboard', req.url));
         }
         return NextResponse.next();
     }
 
-    // Default Case (Pending, Rejected, or Unknown Status) -> Treat as Pending
-    // Allow access to /pending only
+    // Pending / Rejected / Unknown status -> allow /pending only
     if (pathname === '/pending') {
         return NextResponse.next();
     }
 
-    // Redirect everything else to /pending
     return NextResponse.redirect(new URL('/pending', req.url));
 }
 
 export const config = {
     matcher: [
         /*
-         * Match all request paths except for the ones starting with:
-         * - api/auth (handled in logic, but good to keep in matcher to be safe)
-         * - _next/static (static files)
-         * - _next/image (image optimization files)
-         * - favicon.ico (favicon file)
-         * - logo.png (public asset)
+         * Match all request paths except static assets and NextAuth routes
          */
-        '/((?!_next/static|_next/image|favicon.ico).*)',
+        '/((?!api/auth|_next/static|_next/image|favicon\\.ico|logo\\.png|icons/|images/).*)',
     ],
 };

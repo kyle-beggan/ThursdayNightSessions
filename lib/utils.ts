@@ -107,6 +107,7 @@ END:VCALENDAR`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => window.URL.revokeObjectURL(url), 1000);
 }
 
 export function formatDateTime(date: string | Date): string {

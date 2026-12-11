@@ -1,20 +1,21 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import { useSession } from 'next-auth/react';
 import Image from 'next/image';
 import { useConfirm } from '@/providers/ConfirmProvider';
 import Button from '@/components/ui/Button';
-import AddSongModal from '@/components/songs/AddSongModal';
-import FindSongModal from '@/components/songs/FindSongModal';
-import SongCapabilitiesModal from '@/components/songs/SongCapabilitiesModal';
-import SongCommentsModal from '@/components/songs/SongCommentsModal';
-import { Song } from '@/lib/types';
+import { Song, SessionWithDetails } from '@/lib/types';
 import { formatDate } from '@/lib/utils';
-import SessionModal from '@/components/calendar/SessionModal';
-import { SessionWithDetails } from '@/lib/types';
 import { useSortableData } from '@/hooks/useSortableData';
 import { useToast } from '@/hooks/useToast';
+
+const AddSongModal = dynamic(() => import('@/components/songs/AddSongModal'), { ssr: false });
+const FindSongModal = dynamic(() => import('@/components/songs/FindSongModal'), { ssr: false });
+const SongCapabilitiesModal = dynamic(() => import('@/components/songs/SongCapabilitiesModal'), { ssr: false });
+const SongCommentsModal = dynamic(() => import('@/components/songs/SongCommentsModal'), { ssr: false });
+const SessionModal = dynamic(() => import('@/components/calendar/SessionModal'), { ssr: false });
 
 export default function SongsPage() {
     const { data: session } = useSession();
@@ -30,24 +31,25 @@ export default function SongsPage() {
     const handleAddRecommendedSongs = async (recommendedSongs: { title: string; artist: string; key: string; tempo: string; youtubeUrl: string }[]) => {
         try {
             setLoading(true);
-            // Process each song sequentially
-            for (const song of recommendedSongs) {
-                const res = await fetch('/api/songs', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        title: song.title,
-                        artist: song.artist,
-                        key: song.key,
-                        tempo: song.tempo,
-                        resource_url: song.youtubeUrl,
-                    })
-                });
+            await Promise.all(
+                recommendedSongs.map(async (song) => {
+                    const res = await fetch('/api/songs', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            title: song.title,
+                            artist: song.artist,
+                            key: song.key,
+                            tempo: song.tempo,
+                            resource_url: song.youtubeUrl,
+                        }),
+                    });
 
-                if (!res.ok) {
-                    console.error('Failed to add song:', song.title);
-                }
-            }
+                    if (!res.ok) {
+                        console.error('Failed to add song:', song.title);
+                    }
+                })
+            );
             await fetchSongs();
         } catch (error) {
             console.error('Error adding recommended songs:', error);
@@ -89,35 +91,48 @@ export default function SongsPage() {
         }
     };
 
-    const fetchSongs = useCallback(async () => {
+    const isInitialMount = useRef(true);
+
+    const fetchSongs = useCallback(async (signal?: AbortSignal) => {
         try {
             setLoading(true);
             const url = searchTerm
                 ? `/api/songs?search=${encodeURIComponent(searchTerm)}`
                 : '/api/songs';
-            const res = await fetch(url);
+            const res = await fetch(url, { signal });
             if (res.ok) {
                 const data = await res.json();
                 setSongs(data);
             }
         } catch (error) {
-            console.error('Error fetching songs:', error);
+            if ((error as Error).name !== 'AbortError') {
+                console.error('Error fetching songs:', error);
+            }
         } finally {
-            setLoading(false);
+            if (!signal?.aborted) {
+                setLoading(false);
+            }
         }
-    }, [searchTerm, setSongs, setLoading]);
+    }, [searchTerm]);
 
     useEffect(() => {
-        fetchSongs();
-    }, [fetchSongs]);
+        const controller = new AbortController();
 
-    useEffect(() => {
-        // Debounce search
+        if (isInitialMount.current) {
+            isInitialMount.current = false;
+            fetchSongs(controller.signal);
+            return () => controller.abort();
+        }
+
         const timer = setTimeout(() => {
-            fetchSongs();
+            fetchSongs(controller.signal);
         }, 300);
-        return () => clearTimeout(timer);
-    }, [searchTerm, fetchSongs]); // Added fetchSongs to dependency array for completeness, though it's stable due to useCallback
+
+        return () => {
+            clearTimeout(timer);
+            controller.abort();
+        };
+    }, [fetchSongs]);
 
     const [editingSong, setEditingSong] = useState<Song | null>(null);
 
@@ -598,37 +613,45 @@ export default function SongsPage() {
                 })()}
             </div>
 
-            <AddSongModal
-                isOpen={isAddModalOpen}
-                onClose={handleCloseAddModal}
-                onSongAdded={fetchSongs}
-                initialData={editingSong}
-            />
+            {isAddModalOpen && (
+                <AddSongModal
+                    isOpen={isAddModalOpen}
+                    onClose={handleCloseAddModal}
+                    onSongAdded={fetchSongs}
+                    initialData={editingSong}
+                />
+            )}
 
-            <FindSongModal
-                isOpen={isFindModalOpen}
-                onClose={() => setIsFindModalOpen(false)}
-                onAddSongs={handleAddRecommendedSongs}
-            />
+            {isFindModalOpen && (
+                <FindSongModal
+                    isOpen={isFindModalOpen}
+                    onClose={() => setIsFindModalOpen(false)}
+                    onAddSongs={handleAddRecommendedSongs}
+                />
+            )}
 
-            <SongCapabilitiesModal
-                isOpen={isCapsModalOpen}
-                onClose={() => setIsCapsModalOpen(false)}
-                song={selectedSongForCaps}
-                onSave={fetchSongs}
-            />
+            {isCapsModalOpen && (
+                <SongCapabilitiesModal
+                    isOpen={isCapsModalOpen}
+                    onClose={() => setIsCapsModalOpen(false)}
+                    song={selectedSongForCaps}
+                    onSave={fetchSongs}
+                />
+            )}
 
-            <SongCommentsModal
-                isOpen={isCommentsModalOpen}
-                onClose={() => {
-                    setIsCommentsModalOpen(false);
-                    fetchSongs(); // Refresh to update comment count
-                }}
-                song={selectedSongForComments}
-                onCommentAdded={fetchSongs}
-            />
+            {isCommentsModalOpen && (
+                <SongCommentsModal
+                    isOpen={isCommentsModalOpen}
+                    onClose={() => {
+                        setIsCommentsModalOpen(false);
+                        fetchSongs(); // Refresh to update comment count
+                    }}
+                    song={selectedSongForComments}
+                    onCommentAdded={fetchSongs}
+                />
+            )}
 
-            {selectedSession && (
+            {selectedSession && isSessionModalOpen && (
                 <SessionModal
                     isOpen={isSessionModalOpen}
                     onClose={() => setIsSessionModalOpen(false)}

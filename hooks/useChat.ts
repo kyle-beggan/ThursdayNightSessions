@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
 
 export interface ChatMessage {
@@ -30,13 +31,14 @@ export const useChat = (sessionId: string | null = null) => {
 
     // Fetch initial messages
     useEffect(() => {
+        const controller = new AbortController();
         const fetchMessages = async () => {
             try {
                 const url = sessionId
                     ? `/api/chat?sessionId=${sessionId}`
                     : '/api/chat';
 
-                const res = await fetch(url);
+                const res = await fetch(url, { signal: controller.signal });
                 if (res.ok) {
                     const data = await res.json();
                     setMessages(data);
@@ -45,13 +47,18 @@ export const useChat = (sessionId: string | null = null) => {
                     console.error(`Chat GET Error (${res.status}):`, text);
                 }
             } catch (error) {
-                console.error('Error fetching messages:', error);
+                if ((error as Error).name !== 'AbortError') {
+                    console.error('Error fetching messages:', error);
+                }
             } finally {
-                setLoading(false);
+                if (!controller.signal.aborted) {
+                    setLoading(false);
+                }
             }
         };
 
         fetchMessages();
+        return () => controller.abort();
     }, [sessionId]);
 
     // Subscribe to real-time updates
@@ -74,15 +81,9 @@ export const useChat = (sessionId: string | null = null) => {
                     table: 'chat_messages',
                     filter: filter
                 },
-                async (payload) => {
-                    // Payload doesn't have the joined user data directly.
-                    // We can either fetch the user or just construct a temporary object if we know who sent it
-                    // But waiting for a quick fetch is safer to show the name immediately for others
-
-                    // Optimization: If *I* sent it, I might have added it optimistically or via the POST response.
-                    // But let's just fetch the single message details to be clean.
-
-                    const { new: newMessage } = payload;
+                async (payload: RealtimePostgresChangesPayload<{ id: string }>) => {
+                    const newMessage = payload.new as { id?: string };
+                    if (!newMessage?.id) return;
 
                     // Fetch the full message with user details
                     const { data, error } = await supabase
@@ -116,10 +117,9 @@ export const useChat = (sessionId: string | null = null) => {
                     schema: 'public',
                     table: 'chat_reactions'
                 },
-                async (payload) => {
+                async (payload: RealtimePostgresChangesPayload<{ id: string; message_id: string; user_id: string; emoji: string; created_at: string }>) => {
                     if (payload.eventType === 'INSERT') {
-                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                        const newReaction = payload.new as any;
+                        const newReaction = payload.new as { id: string; message_id: string; user_id: string; emoji: string; created_at: string };
                         setMessages((prev) =>
                             prev.map(msg => {
                                 if (msg.id === newReaction.message_id) {
@@ -132,8 +132,7 @@ export const useChat = (sessionId: string | null = null) => {
                             })
                         );
                     } else if (payload.eventType === 'DELETE') {
-                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                        const oldReaction = payload.old as any;
+                        const oldReaction = payload.old as { id?: string; message_id?: string };
                         setMessages((prev) =>
                             prev.map(msg => {
                                 if (msg.id === oldReaction.message_id || msg.reactions?.some(r => r.id === oldReaction.id)) {

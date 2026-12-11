@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { createClient } from '@supabase/supabase-js';
+import { supabaseAdmin } from '@/lib/supabase/admin';
 
 export async function POST(request: NextRequest) {
     try {
@@ -18,12 +18,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Missing file details' }, { status: 400 });
         }
 
-        // Initialize admin client to sign URL
-        const supabaseAdmin = createClient(
-            process.env.NEXT_PUBLIC_SUPABASE_URL!,
-            process.env.SUPABASE_SERVICE_ROLE_KEY!
-        );
-
+        
         // Generate a unique path: timestamp-original
         // We probably want to keep names relatively clean
         const path = fileName;

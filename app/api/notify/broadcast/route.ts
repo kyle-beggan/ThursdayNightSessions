@@ -1,26 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
-import { createClient } from '@supabase/supabase-js';
-import twilio from 'twilio';
-
-const supabaseAdmin = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    {
-        auth: {
-            autoRefreshToken: false,
-            persistSession: false
-        }
-    }
-);
-
-// Initialize Twilio Client
-const accountSid = process.env.TWILIO_ACCOUNT_SID;
-const authToken = process.env.TWILIO_AUTH_TOKEN;
-const twilioPhoneNumber = process.env.TWILIO_PHONE_NUMBER;
-
-const twilioClient = (accountSid && authToken) ? twilio(accountSid, authToken) : null;
+import { supabaseAdmin } from '@/lib/supabase/admin';
+import { hasValidPhone, isTwilioConfigured, sendBulkSMS } from '@/lib/twilio';
 
 export async function POST(request: Request) {
     try {
@@ -31,12 +13,15 @@ export async function POST(request: Request) {
         }
 
         // 2. Validate Twilio Config
-        if (!twilioClient || !twilioPhoneNumber) {
+        if (!isTwilioConfigured()) {
             console.error('Twilio configuration missing');
-            return NextResponse.json({
-                error: 'SMS service not configured',
-                details: 'Missing TWILIO credentials'
-            }, { status: 503 });
+            return NextResponse.json(
+                {
+                    error: 'SMS service not configured',
+                    details: 'Missing TWILIO credentials',
+                },
+                { status: 503 }
+            );
         }
 
         const body = await request.json();
@@ -59,54 +44,21 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Failed to retrieve recipients' }, { status: 500 });
         }
 
-        // 4. Filter Users with Phones
-        const recipients = users.filter((u: { name: string; phone: string }) => u.phone && u.phone.trim().replace(/\D/g, '').length >= 10);
+        // 4. Filter Users with Valid Phones
+        const recipients = users.filter(
+            (u: { name: string; phone: string | null }): u is { name: string; phone: string } =>
+                hasValidPhone(u.phone)
+        );
 
         if (recipients.length === 0) {
             return NextResponse.json({
                 message: 'No approved users with valid phone numbers found',
-                sentCount: 0
+                sentCount: 0,
             });
         }
 
         // 5. Send Messages in Parallel
-        let sentCount = 0;
-        let failCount = 0;
-
-        await Promise.all(recipients.map(async (user: { name: string; phone: string }) => {
-            try {
-                // Formatting: remove all non-digits
-                let cleanPhone = user.phone.replace(/\D/g, '');
-
-                // Assuming US/Canada: if 10 digits, add +1. If 11 digits starting with 1, add +.
-                if (cleanPhone.length === 10) {
-                    cleanPhone = `+1${cleanPhone}`;
-                } else if (cleanPhone.length === 11 && cleanPhone.startsWith('1')) {
-                    cleanPhone = `+${cleanPhone}`;
-                } else {
-                    // Fallback: Just ensure it has a plus if it looks like a full international number
-                    if (!user.phone.startsWith('+')) {
-                        cleanPhone = `+${cleanPhone}`;
-                    } else {
-                        cleanPhone = user.phone;
-                    }
-                }
-
-                console.log(`[SMS Broadcast] Sending to ${user.name} (${cleanPhone})...`);
-
-                const result = await twilioClient.messages.create({
-                    body: messageBody,
-                    from: twilioPhoneNumber,
-                    to: cleanPhone
-                });
-
-                console.log(`[SMS Broadcast] Success! SID: ${result.sid}`);
-                sentCount++;
-            } catch (err: unknown) {
-                console.error(`[SMS Broadcast] Failed to send to ${user.name} (${user.phone}):`, (err as Error).message || String(err));
-                failCount++;
-            }
-        }));
+        const { sentCount, failCount } = await sendBulkSMS(recipients, messageBody, '[SMS Broadcast]');
 
         // 6. Log to notifications audit trail if any messages were successfully sent
         if (sentCount > 0) {
@@ -117,7 +69,7 @@ export async function POST(request: Request) {
                     notification_type: 'broadcast',
                     channel: 'sms',
                     message: messageBody,
-                    recipient_count: sentCount
+                    recipient_count: sentCount,
                 });
 
             if (logError) {
@@ -129,9 +81,8 @@ export async function POST(request: Request) {
             success: true,
             sentCount,
             failCount,
-            totalRecipients: recipients.length
+            totalRecipients: recipients.length,
         });
-
     } catch (error: unknown) {
         console.error('Error in /api/notify/broadcast:', error);
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

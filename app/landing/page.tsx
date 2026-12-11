@@ -1,5 +1,3 @@
-'use client';
-
 import Link from 'next/link';
 import Image from 'next/image';
 
@@ -11,10 +9,11 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 relative">
-              <Image 
-                src="/logo.png" 
-                alt="Sleepy Hollows logo" 
-                fill 
+              <Image
+                src="/logo.png"
+                alt="Sleepy Hollows logo"
+                fill
+                sizes="40px"
                 className="object-contain"
               />
             </div>
@@ -42,6 +41,7 @@ export default function LandingPage() {
             src="/images/landing-hero.png"
             alt="Sleepy Hollows Recording Studio"
             fill
+            sizes="100vw"
             className="object-cover opacity-60 scale-105 animate-slow-zoom"
             priority
           />
@@ -107,6 +107,7 @@ export default function LandingPage() {
                 src="/images/landing-hero.png"
                 alt="Equipment"
                 fill
+                sizes="(max-width: 768px) 100vw, 50vw"
                 className="object-cover grayscale hover:grayscale-0 transition-all duration-700 hover:scale-110"
               />
             </div>
@@ -143,16 +144,6 @@ export default function LandingPage() {
           </div>
         </div>
       </footer>
-
-      <style jsx global>{`
-        @keyframes slow-zoom {
-          0% { transform: scale(1); }
-          100% { transform: scale(1.1); }
-        }
-        .animate-slow-zoom {
-          animation: slow-zoom 20s infinite alternate ease-in-out;
-        }
-      `}</style>
     </div>
   );
 }

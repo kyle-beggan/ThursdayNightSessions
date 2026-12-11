@@ -47,23 +47,28 @@ export default function Sidebar() {
         // return () => window.removeEventListener('resize', handleResize);
     }, []);
 
-    // Fetch unread chat count on mount
+    // Fetch unread chat count when user identity changes
+    const userId = session?.user?.id;
     useEffect(() => {
+        if (!userId) return;
+        const controller = new AbortController();
         const fetchUnreadCount = async () => {
-            if (!session?.user) return;
             try {
-                const res = await fetch('/api/chat/unread');
+                const res = await fetch('/api/chat/unread', { signal: controller.signal });
                 if (res.ok) {
                     const data = await res.json();
                     setUnreadChatCount(data.count);
                 }
             } catch (error) {
-                console.error('Failed to fetch unread chat count:', error);
+                if ((error as Error).name !== 'AbortError') {
+                    console.error('Failed to fetch unread chat count:', error);
+                }
             }
         };
 
         fetchUnreadCount();
-    }, [session]);
+        return () => controller.abort();
+    }, [userId]);
 
     return (
         <aside

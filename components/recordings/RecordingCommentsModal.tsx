@@ -142,6 +142,7 @@ export default function RecordingCommentsModal({ isOpen, onClose, recording, onC
                                             src={comment.user.image}
                                             alt={comment.user.name}
                                             fill
+                                            sizes="32px"
                                             className="object-cover"
                                         />
                                     ) : (

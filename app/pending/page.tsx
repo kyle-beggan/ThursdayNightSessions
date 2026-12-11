@@ -25,6 +25,7 @@ export default function PendingPage() {
                         src="/logo.png"
                         alt="Logo"
                         fill
+                        sizes="96px"
                         className={`object-contain ${mounted && theme === 'light' ? 'invert' : ''}`}
                         priority
                     />

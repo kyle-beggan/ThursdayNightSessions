@@ -1,15 +1,17 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import Button from '@/components/ui/Button';
-import CreateSessionModal from '@/components/admin/CreateSessionModal';
-import DeleteSessionModal from '@/components/admin/DeleteSessionModal';
 import { Song, SessionWithDetails, SessionSong } from '@/lib/types';
 import { useToast } from '@/hooks/useToast';
 import { useConfirm } from '@/providers/ConfirmProvider';
 import { useSortableData } from '@/hooks/useSortableData';
 import { format } from 'date-fns';
+
+const CreateSessionModal = dynamic(() => import('@/components/admin/CreateSessionModal'), { ssr: false });
+const DeleteSessionModal = dynamic(() => import('@/components/admin/DeleteSessionModal'), { ssr: false });
 
 export default function AdminSessionsPage() {
     const toast = useToast();
@@ -27,8 +29,13 @@ export default function AdminSessionsPage() {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const [editingSession, setEditingSession] = useState<any>(null);
 
-    const upcomingSessions = sessions.filter(s => new Date(s.date) >= new Date());
-    const pastSessions = sessions.filter(s => new Date(s.date) < new Date());
+    const { upcomingSessions, pastSessions } = useMemo(() => {
+        const now = Date.now();
+        return {
+            upcomingSessions: sessions.filter(s => new Date(s.date).getTime() >= now),
+            pastSessions: sessions.filter(s => new Date(s.date).getTime() < now),
+        };
+    }, [sessions]);
 
     const { items: sortedUpcoming, requestSort: sortUpcoming, sortConfig: upcomingConfig } = useSortableData(upcomingSessions);
     const { items: sortedPast, requestSort: sortPast, sortConfig: pastConfig } = useSortableData(pastSessions);
@@ -356,12 +363,14 @@ export default function AdminSessionsPage() {
                 </div>
             )}
 
-            <CreateSessionModal
-                isOpen={isCreateModalOpen}
-                onClose={handleModalClose}
-                onSessionCreated={fetchSessions}
-                initialData={editingSession}
-            />
+            {isCreateModalOpen && (
+                <CreateSessionModal
+                    isOpen={isCreateModalOpen}
+                    onClose={handleModalClose}
+                    onSessionCreated={fetchSessions}
+                    initialData={editingSession}
+                />
+            )}
 
             {sessionToDelete && (
                 <DeleteSessionModal

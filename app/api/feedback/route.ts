@@ -1,18 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
-import { createClient } from '@supabase/supabase-js';
-
-const supabaseAdmin = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    {
-        auth: {
-            autoRefreshToken: false,
-            persistSession: false
-        }
-    }
-);
+import { supabaseAdmin } from '@/lib/supabase/admin';
 
 export async function POST(request: NextRequest) {
     try {
@@ -35,7 +24,7 @@ export async function POST(request: NextRequest) {
                 user_id: session.user.id,
                 category,
                 message,
-                status: 'pending' // Default status
+                status: 'pending',
             });
 
         if (error) {
@@ -53,17 +42,11 @@ export async function POST(request: NextRequest) {
 export async function GET() {
     try {
         const session = await getServerSession(authOptions);
-        // Allow unauthenticated fetch? No, stick to authenticated for now to show user votes
         if (!session?.user) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
         const userId = session.user.id;
-
-        // Fetch feedback with votes
-        // Note: Supabase JS doesn't do deep aggregation easily in one query without a view or rpc function.
-        // We will fetch feedback and all votes, then aggregate in code (server-side).
-        // For a larger app, we'd use a SQL View or .rpc().
 
         const { data: feedbackData, error: feedbackError } = await supabaseAdmin
             .from('feedback')
@@ -102,12 +85,16 @@ export async function GET() {
             replies: FeedbackReply[];
         }
 
-        // Transform data to include counts and user status
         const enrichedFeedback = (feedbackData as unknown as FeedbackItemRaw[]).map((item) => {
-            const votes = item.votes || [];
-            const upvotes = votes.filter((v) => v.vote_type === 'up').length;
-            const downvotes = votes.filter((v) => v.vote_type === 'down').length;
-            const userVote = votes.find((v) => v.user_id === userId)?.vote_type || null;
+            let upvotes = 0;
+            let downvotes = 0;
+            let userVote: 'up' | 'down' | null = null;
+
+            for (const v of item.votes || []) {
+                if (v.vote_type === 'up') upvotes++;
+                else if (v.vote_type === 'down') downvotes++;
+                if (v.user_id === userId) userVote = v.vote_type;
+            }
 
             return {
                 ...item,
@@ -115,15 +102,14 @@ export async function GET() {
                 downvotes,
                 user_vote: userVote,
                 user_name: item.user?.name || 'Unknown User',
-                replies: item.replies?.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()) || []
+                replies:
+                    item.replies?.sort(
+                        (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+                    ) || [],
             };
         });
 
-        // Optional: Sort by popularity? Or just keep chronological.
-        // Let's stick to chronological (newest first) as requested by .order above.
-
         return NextResponse.json(enrichedFeedback);
-
     } catch (error) {
         console.error('Error in GET /api/feedback:', error);
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
@@ -138,31 +124,31 @@ export async function DELETE(request: NextRequest) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
-        const searchParams = request.nextUrl.searchParams;
-        const feedbackId = searchParams.get('id');
+        const feedbackId = request.nextUrl.searchParams.get('id');
 
         if (!feedbackId) {
             return NextResponse.json({ error: 'Missing feedback id' }, { status: 400 });
         }
 
-        // Fetch user type to check if they are an admin
-        const { data: user, error: userError } = await supabaseAdmin
-            .from('users')
-            .select('user_type')
-            .eq('id', session.user.id)
-            .single();
+        // Verify user type and feedback ownership in parallel
+        const [{ data: user, error: userError }, { data: feedback, error: feedbackError }] =
+            await Promise.all([
+                supabaseAdmin
+                    .from('users')
+                    .select('user_type')
+                    .eq('id', session.user.id)
+                    .single(),
+                supabaseAdmin
+                    .from('feedback')
+                    .select('user_id')
+                    .eq('id', feedbackId)
+                    .single(),
+            ]);
 
         if (userError) {
             console.error('Error verifying user type:', userError);
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
-
-        // Fetch feedback to check creator
-        const { data: feedback, error: feedbackError } = await supabaseAdmin
-            .from('feedback')
-            .select('user_id')
-            .eq('id', feedbackId)
-            .single();
 
         if (feedbackError) {
             console.error('Error verifying feedback ownership:', feedbackError);
@@ -176,7 +162,6 @@ export async function DELETE(request: NextRequest) {
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
 
-        // Delete the feedback item (cascades automatically delete replies and votes in db)
         const { error: deleteError } = await supabaseAdmin
             .from('feedback')
             .delete()
@@ -188,7 +173,6 @@ export async function DELETE(request: NextRequest) {
         }
 
         return NextResponse.json({ success: true });
-
     } catch (error) {
         console.error('Error in DELETE /api/feedback:', error);
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

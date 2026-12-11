@@ -2,6 +2,7 @@
 
 :root {
   /* Dark Theme Colors (Default) */
+  color-scheme: dark;
   --background: #0a0a0a;
   --surface: #1a1a1a;
   --surface-hover: #2a2a2a;
@@ -19,6 +20,7 @@
 }
 
 :root[data-theme='light'] {
+  color-scheme: light;
   --background: #ffffff;
   --surface: #f3f4f6;
   /* gray-100 */
@@ -33,7 +35,6 @@
   /* gray-600 */
   --border: #e5e7eb;
   /* gray-200 */
-  /* Primary colors can stay roughly the same or be slightly darkened for contrast if needed */
 }
 
 @theme inline {
@@ -51,11 +52,9 @@
   --color-success: var(--success);
   --color-danger: var(--danger);
   --color-warning: var(--warning);
-  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-sans: var(--font-inter), 'Inter', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
 }
-
-
 
 body {
   background: var(--background);
@@ -66,27 +65,43 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Smooth transitions for interactive elements */
+/* Smooth GPU-friendly transitions for interactive elements (avoid animating layout via `all`) */
 button,
 a,
 input,
 select,
 textarea {
-  transition: all 200ms ease-in-out;
+  transition-property: color, background-color, border-color, opacity, box-shadow, transform;
+  transition-duration: 200ms;
+  transition-timing-function: ease-in-out;
 }
 
-/* Ensure native inputs match the theme */
-input[type="date"],
-input[type="time"] {
-  color-scheme: dark;
+/* Landing page subtle hero zoom */
+@keyframes slow-zoom {
+  0% {
+    transform: scale(1);
+  }
+  100% {
+    transform: scale(1.1);
+  }
 }
 
-:root[data-theme='light'] input[type="date"],
-:root[data-theme='light'] input[type="time"] {
-  color-scheme: light;
+.animate-slow-zoom {
+  animation: slow-zoom 20s infinite alternate ease-in-out;
 }
 
-/* Custom scrollbar */
+@media (prefers-reduced-motion: reduce) {
+  .animate-slow-zoom {
+    animation: none;
+  }
+}
+
+/* Standardized + WebKit scrollbar styling */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) var(--surface);
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;

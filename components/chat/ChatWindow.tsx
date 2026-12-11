@@ -1,3 +1,5 @@
+'use client';
+
 import { useState, useRef, useEffect } from 'react';
 import { useChat } from '@/hooks/useChat';
 import MessageBubble from './MessageBubble';

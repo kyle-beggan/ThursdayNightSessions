@@ -1,13 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { memo, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useSession } from 'next-auth/react';
 import { SessionWithDetails } from '@/lib/types';
 import { format } from 'date-fns';
-import CandidateListModal from './CandidateListModal';
-import RemindPreviewModal from './RemindPreviewModal';
 import CapabilityIcon from '@/components/ui/CapabilityIcon';
 import { useToast } from '@/hooks/useToast';
+
+const CandidateListModal = dynamic(() => import('./CandidateListModal'), { ssr: false });
+const RemindPreviewModal = dynamic(() => import('./RemindPreviewModal'), { ssr: false });
 
 interface SessionIndicatorProps {
     session: SessionWithDetails;
@@ -24,7 +26,7 @@ const toProperCase = (str: string) => {
     });
 };
 
-export default function SessionIndicator({ session, onClick, className, onDelete }: SessionIndicatorProps) {
+const SessionIndicator = memo(function SessionIndicator({ session, onClick, className, onDelete }: SessionIndicatorProps) {
     const { data: authSession } = useSession();
     const toast = useToast();
 
@@ -38,6 +40,11 @@ export default function SessionIndicator({ session, onClick, className, onDelete
 
     const committedCount = session.commitments?.length || 0;
     const isAdmin = authSession?.user?.userType === 'admin';
+
+    const presentCapabilityIds = useMemo(
+        () => new Set(session.commitments?.flatMap(c => c.capabilities?.map(cap => cap.id)) || []),
+        [session.commitments]
+    );
 
     const handleRemindClick = (e: React.MouseEvent) => {
         e.stopPropagation();
@@ -60,18 +67,18 @@ export default function SessionIndicator({ session, onClick, className, onDelete
 
             if (res.ok) {
                 if (data.sentCount > 0) {
-                    toast.success(`Sent reminders to ${data.sentCount} players!`);
+                    toast.success(`Sent text to ${data.sentCount} players!`);
                 } else {
-                    toast.info(data.message || 'No reminders sent (no valid phone numbers found).');
+                    toast.info(data.message || 'No texts sent (no valid phone numbers found).');
                 }
                 setIsRemindModalOpen(false);
             } else {
-                toast.error(data.error || 'Failed to send reminders.');
+                toast.error(data.error || 'Failed to send text.');
                 if (data.details) console.error(data.details);
             }
         } catch (error) {
-            console.error('Error sending reminders:', error);
-            toast.error('An error occurred while sending reminders.');
+            console.error('Error sending text:', error);
+            toast.error('An error occurred while sending text.');
         } finally {
             setIsSendingRemind(false);
         }
@@ -155,44 +162,38 @@ export default function SessionIndicator({ session, onClick, className, onDelete
                                                     </div>
                                                 )}
                                             </div>
-                                            {/* Remind Button for Admins (First Song Only) */}
-                                            {i === 0 && isAdmin && (
+                                            {/* Text Button (First Song Only) */}
+                                            {i === 0 && (
                                                 <div
                                                     onClick={handleRemindClick}
                                                     className="shrink-0 ml-2 px-2 py-0.5 bg-purple-600 hover:bg-purple-700 text-white text-[10px] font-bold uppercase rounded cursor-pointer transition-colors"
-                                                    title="Send SMS reminder to all RSVP'd players"
+                                                    title="Send text message to all RSVP'd players"
                                                 >
-                                                    Remind
+                                                    Text
                                                 </div>
                                             )}
                                         </div>
                                         {/* Song Capabilities */}
                                         {song.capabilities && song.capabilities.length > 0 && (
                                             <div className="flex flex-wrap gap-0.5 ml-0 mt-1 mb-[10px]">
-                                                {(() => {
-                                                    const presentCapabilityIds = new Set(
-                                                        session.commitments?.flatMap(c => c.capabilities?.map(cap => cap.id)) || []
+                                                {song.capabilities.map((cap, capIdx) => {
+                                                    const isMissing = !presentCapabilityIds.has(cap.id);
+                                                    return (
+                                                        <div
+                                                            key={cap.id || capIdx}
+                                                            title={isMissing ? `${toProperCase(cap.name)} (Missing) - Click to find candidates` : toProperCase(cap.name)}
+                                                            onClick={(e) => isMissing && handleMissingCapabilityClick(e, cap.id, toProperCase(cap.name))}
+                                                            className={`
+                                                                flex items-center justify-center
+                                                                w-6 h-6 rounded-[3px] 
+                                                                bg-surface-secondary/50 text-text-secondary
+                                                                ${isMissing ? 'border-b-2 border-red-500 shadow-none cursor-pointer hover:bg-red-500/10' : 'border border-border/50'}
+                                                            `}
+                                                        >
+                                                            <CapabilityIcon capability={cap} className="w-4 h-4" />
+                                                        </div>
                                                     );
-
-                                                    return song.capabilities.map((cap, capIdx) => {
-                                                        const isMissing = !presentCapabilityIds.has(cap.id);
-                                                        return (
-                                                            <div
-                                                                key={cap.id || capIdx}
-                                                                title={isMissing ? `${toProperCase(cap.name)} (Missing) - Click to find candidates` : toProperCase(cap.name)}
-                                                                onClick={(e) => isMissing && handleMissingCapabilityClick(e, cap.id, toProperCase(cap.name))}
-                                                                className={`
-                                                                    flex items-center justify-center
-                                                                    w-6 h-6 rounded-[3px] 
-                                                                    bg-surface-secondary/50 text-text-secondary
-                                                                    ${isMissing ? 'border-b-2 border-red-500 shadow-none cursor-pointer hover:bg-red-500/10' : 'border border-border/50'}
-                                                                `}
-                                                            >
-                                                                <CapabilityIcon capability={cap} className="w-4 h-4" />
-                                                            </div>
-                                                        );
-                                                    });
-                                                })()}
+                                                })}
                                             </div>
                                         )}
                                     </div>
@@ -206,13 +207,13 @@ export default function SessionIndicator({ session, onClick, className, onDelete
                         ) : (
                             <div className="text-xs text-text-secondary/60 italic flex items-center gap-1.5">
                                 <span className="text-[10px] bg-white text-black rounded px-1 py-0.5 not-italic">🎵</span> Songs TBD
-                                {isAdmin && committedCount > 0 && (
+                                {committedCount > 0 && (
                                     <div
                                         onClick={handleRemindClick}
                                         className="ml-auto px-2 py-0.5 bg-purple-600 hover:bg-purple-700 text-white text-[10px] font-bold uppercase rounded cursor-pointer transition-colors not-italic"
-                                        title="Send SMS reminder to all RSVP'd players"
+                                        title="Send text message to all RSVP'd players"
                                     >
-                                        Remind
+                                        Text
                                     </div>
                                 )}
                             </div>
@@ -256,24 +257,30 @@ export default function SessionIndicator({ session, onClick, className, onDelete
 
             </div>
 
-            <CandidateListModal
-                isOpen={candidateModal.isOpen}
-                capabilityId={candidateModal.capabilityId}
-                capabilityName={candidateModal.capabilityName}
-                onClose={() => setCandidateModal(prev => ({ ...prev, isOpen: false }))}
-                sessionDetails={{
-                    dateFormatted: format(new Date(session.date + 'T00:00:00'), 'MMMM d, yyyy'),
-                    timeFormatted: format(new Date(`2000-01-01T${session.start_time}`), 'h:mm a'),
-                    songCount: session.songs?.length || 0,
-                }}
-            />
-            <RemindPreviewModal
-                isOpen={isRemindModalOpen}
-                onClose={() => setIsRemindModalOpen(false)}
-                session={session}
-                onSend={handleSendRemind}
-                isSending={isSendingRemind}
-            />
+            {candidateModal.isOpen && (
+                <CandidateListModal
+                    isOpen={candidateModal.isOpen}
+                    capabilityId={candidateModal.capabilityId}
+                    capabilityName={candidateModal.capabilityName}
+                    onClose={() => setCandidateModal(prev => ({ ...prev, isOpen: false }))}
+                    sessionDetails={{
+                        dateFormatted: format(new Date(session.date + 'T00:00:00'), 'MMMM d, yyyy'),
+                        timeFormatted: format(new Date(`2000-01-01T${session.start_time}`), 'h:mm a'),
+                        songCount: session.songs?.length || 0,
+                    }}
+                />
+            )}
+            {isRemindModalOpen && (
+                <RemindPreviewModal
+                    isOpen={isRemindModalOpen}
+                    onClose={() => setIsRemindModalOpen(false)}
+                    session={session}
+                    onSend={handleSendRemind}
+                    isSending={isSendingRemind}
+                />
+            )}
         </>
     );
-}
+});
+
+export default SessionIndicator;

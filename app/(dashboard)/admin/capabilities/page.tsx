@@ -1,14 +1,14 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import Button from '@/components/ui/Button';
-
 import CapabilityIcon from '@/components/ui/CapabilityIcon';
-
-import CapabilityModal from '@/components/admin/CapabilityModal';
 import { useToast } from '@/hooks/useToast';
 import { useConfirm } from '@/providers/ConfirmProvider';
+
+const CapabilityModal = dynamic(() => import('@/components/admin/CapabilityModal'), { ssr: false });
 
 type Capability = {
     id: string;
@@ -265,17 +265,19 @@ export default function AdminCapabilitiesPage() {
             </div>
 
             {/* Modal */}
-            <CapabilityModal
-                isOpen={isModalOpen}
-                onClose={() => {
-                    setIsModalOpen(false);
-                    setEditingCapability(null);
-                }}
-                onSave={handleSave}
-                initialName={editingCapability?.name || ''}
-                initialIcon={editingCapability?.icon || '🎸'}
-                title={modalMode === 'add' ? 'Add Capability' : 'Edit Capability'}
-            />
+            {isModalOpen && (
+                <CapabilityModal
+                    isOpen={isModalOpen}
+                    onClose={() => {
+                        setIsModalOpen(false);
+                        setEditingCapability(null);
+                    }}
+                    onSave={handleSave}
+                    initialName={editingCapability?.name || ''}
+                    initialIcon={editingCapability?.icon || '🎸'}
+                    title={modalMode === 'add' ? 'Add Capability' : 'Edit Capability'}
+                />
+            )}
         </div>
     );
 }

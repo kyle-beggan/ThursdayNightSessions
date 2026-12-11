@@ -1,8 +1,10 @@
 'use client';
 
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import BackupRestoreModal from './BackupRestoreModal';
+
+const BackupRestoreModal = dynamic(() => import('./BackupRestoreModal'), { ssr: false });
 
 export default function AdminQuickActions() {
     const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
@@ -98,10 +100,12 @@ export default function AdminQuickActions() {
                 </div>
             </div>
 
-            <BackupRestoreModal
-                isOpen={isBackupModalOpen}
-                onClose={() => setIsBackupModalOpen(false)}
-            />
+            {isBackupModalOpen && (
+                <BackupRestoreModal
+                    isOpen={isBackupModalOpen}
+                    onClose={() => setIsBackupModalOpen(false)}
+                />
+            )}
         </div>
     );
 }

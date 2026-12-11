@@ -1,43 +1,28 @@
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
-import { createClient } from '@supabase/supabase-js';
-import twilio from 'twilio';
+import { supabaseAdmin } from '@/lib/supabase/admin';
+import { hasValidPhone, isTwilioConfigured, sendBulkSMS } from '@/lib/twilio';
 import { format } from 'date-fns';
-
-const supabaseAdmin = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    {
-        auth: {
-            autoRefreshToken: false,
-            persistSession: false
-        }
-    }
-);
-
-// Initialize Twilio Client
-const accountSid = process.env.TWILIO_ACCOUNT_SID;
-const authToken = process.env.TWILIO_AUTH_TOKEN;
-const twilioPhoneNumber = process.env.TWILIO_PHONE_NUMBER;
-
-const twilioClient = (accountSid && authToken) ? twilio(accountSid, authToken) : null;
 
 export async function POST(request: Request) {
     try {
-        // 1. Auth Check (Admin Only)
+        // 1. Auth Check (Authenticated Users)
         const session = await getServerSession(authOptions);
-        if (!session?.user || session.user.userType !== 'admin') {
-            return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+        if (!session?.user) {
+            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
         // 2. Validate Twilio Config
-        if (!twilioClient || !twilioPhoneNumber) {
+        if (!isTwilioConfigured()) {
             console.error('Twilio configuration missing');
-            return NextResponse.json({
-                error: 'SMS service not configured',
-                details: 'Missing TWILIO credentials'
-            }, { status: 503 });
+            return NextResponse.json(
+                {
+                    error: 'SMS service not configured',
+                    details: 'Missing TWILIO credentials',
+                },
+                { status: 503 }
+            );
         }
 
         const body = await request.json();
@@ -68,16 +53,18 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Session not found' }, { status: 404 });
         }
 
-        // 4. Filter Users with Phones
-        // 4. Filter Users with Phones
+        // 4. Filter Users with Valid Phones
         const recipients = sessionData.session_commitments
-            .map((c: { users: { name: string; phone: string } }) => c.users)
-            .filter((u: { name: string; phone: string }) => u.phone && u.phone.length >= 10);
+            .map((c: { users: { name: string; phone: string | null } }) => c.users)
+            .filter(
+                (u: { name: string; phone: string | null } | null): u is { name: string; phone: string } =>
+                    Boolean(u && hasValidPhone(u.phone))
+            );
 
         if (recipients.length === 0) {
             return NextResponse.json({
                 message: 'No players with phone numbers found for this session',
-                sentCount: 0
+                sentCount: 0,
             });
         }
 
@@ -89,52 +76,15 @@ export async function POST(request: Request) {
             messageBody = `Reminder: You have a session at Sleepy Hollows on ${sessionDate} at ${sessionTime}. See you there! 🎸`;
         }
 
-        // 6. Send Messages
-        let sentCount = 0;
-        let failCount = 0;
-
-        await Promise.all(recipients.map(async (user: { name: string; phone: string }) => {
-            try {
-                // Formatting: remove all non-digits
-                let cleanPhone = user.phone.replace(/\D/g, '');
-
-                // Assuming US/Canada: if 10 digits, add +1. If 11 digits starting with 1, add +.
-                if (cleanPhone.length === 10) {
-                    cleanPhone = `+1${cleanPhone}`;
-                } else if (cleanPhone.length === 11 && cleanPhone.startsWith('1')) {
-                    cleanPhone = `+${cleanPhone}`;
-                } else {
-                    // Fallback: Just ensure it has a plus if it looks like a full international number
-                    if (!user.phone.startsWith('+')) {
-                        cleanPhone = `+${cleanPhone}`;
-                    } else {
-                        cleanPhone = user.phone;
-                    }
-                }
-
-                console.log(`[SMS] Sending to ${user.name} (${cleanPhone})...`);
-
-                const result = await twilioClient.messages.create({
-                    body: messageBody,
-                    from: twilioPhoneNumber,
-                    to: cleanPhone
-                });
-
-                console.log(`[SMS] Success! SID: ${result.sid}`);
-                sentCount++;
-            } catch (err: unknown) {
-                console.error(`[SMS] Failed to send to ${user.name} (${user.phone}):`, (err as Error).message || String(err));
-                failCount++;
-            }
-        }));
+        // 6. Send Messages in Parallel
+        const { sentCount, failCount } = await sendBulkSMS(recipients, messageBody, '[SMS]');
 
         return NextResponse.json({
             success: true,
             sentCount,
             failCount,
-            totalRecipients: recipients.length
+            totalRecipients: recipients.length,
         });
-
     } catch (error: unknown) {
         console.error('Error in /api/notify/remind:', error);
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
