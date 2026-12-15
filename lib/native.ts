@@ -1,0 +1,302 @@
+'use client';
+
+import { Capacitor } from '@capacitor/core';
+
+const PUSH_TOKEN_STORAGE_KEY = 'tns_native_push_token';
+export const UNREAD_CHANGED_EVENT = 'tns:unread-changed';
+
+export function isNativeApp(): boolean {
+    return typeof window !== 'undefined' && Capacitor.isNativePlatform();
+}
+
+export function getNativePlatform(): 'ios' | 'android' | 'web' {
+    if (typeof window === 'undefined') return 'web';
+    const platform = Capacitor.getPlatform();
+    if (platform === 'ios' || platform === 'android') return platform;
+    return 'web';
+}
+
+export function notifyUnreadChanged(totalCount?: number) {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(new CustomEvent(UNREAD_CHANGED_EVENT, { detail: { totalCount } }));
+}
+
+export async function syncAppBadge(count: number): Promise<void> {
+    if (typeof window === 'undefined') return;
+    const safeCount = Math.max(0, Math.floor(count));
+
+    if (isNativeApp()) {
+        try {
+            const { Badge } = await import('@capawesome/capacitor-badge');
+            if (safeCount === 0) {
+                await Badge.clear();
+            } else {
+                await Badge.set({ count: safeCount });
+            }
+        } catch (err) {
+            console.warn('[Native] Failed to sync app icon badge:', err);
+        }
+        return;
+    }
+
+    // Progressive enhancement for installed web PWAs
+    try {
+        const nav = navigator as Navigator & {
+            setAppBadge?: (n?: number) => Promise<void>;
+            clearAppBadge?: () => Promise<void>;
+        };
+        if (safeCount === 0) {
+            await nav.clearAppBadge?.();
+        } else {
+            await nav.setAppBadge?.(safeCount);
+        }
+    } catch {
+        // Unsupported browser
+    }
+}
+
+export async function syncNativeStatusBar(theme: 'light' | 'dark'): Promise<void> {
+    if (!isNativeApp()) return;
+    try {
+        const { StatusBar, Style } = await import('@capacitor/status-bar');
+        await StatusBar.setStyle({
+            style: theme === 'dark' ? Style.Dark : Style.Light,
+        });
+        if (getNativePlatform() === 'android') {
+            await StatusBar.setBackgroundColor({
+                color: theme === 'dark' ? '#0a0a0a' : '#ffffff',
+            });
+        }
+    } catch {
+        // Ignore on unsupported platforms
+    }
+}
+
+export async function hideNativeSplashScreen(): Promise<void> {
+    if (!isNativeApp()) return;
+    try {
+        const { SplashScreen } = await import('@capacitor/splash-screen');
+        await SplashScreen.hide();
+    } catch {
+        // Ignore
+    }
+}
+
+export async function triggerHaptic(type: 'light' | 'medium' | 'success' = 'light'): Promise<void> {
+    if (!isNativeApp()) return;
+    try {
+        const { Haptics, ImpactStyle, NotificationType } = await import('@capacitor/haptics');
+        if (type === 'success') {
+            await Haptics.notification({ type: NotificationType.Success });
+        } else {
+            await Haptics.impact({
+                style: type === 'medium' ? ImpactStyle.Medium : ImpactStyle.Light,
+            });
+        }
+    } catch {
+        // Ignore
+    }
+}
+
+export async function registerNativePush(handlers: {
+    onForegroundNotification?: (data: { title?: string; body?: string; url?: string; badge?: number }) => void;
+    onNotificationTap?: (url: string) => void;
+}): Promise<() => void> {
+    if (!isNativeApp()) return () => {};
+
+    try {
+        const { PushNotifications } = await import('@capacitor/push-notifications');
+
+        if (getNativePlatform() === 'android') {
+            await PushNotifications.createChannel({
+                id: 'tns_messages',
+                name: 'Messages & Session Alerts',
+                description: 'Chat messages, session reminders, and studio announcements',
+                importance: 5,
+                visibility: 1,
+                sound: 'default',
+                vibration: true,
+            });
+        }
+
+        const permStatus = await PushNotifications.checkPermissions();
+        let receive = permStatus.receive;
+        if (receive === 'prompt' || receive === 'prompt-with-rationale') {
+            const req = await PushNotifications.requestPermissions();
+            receive = req.receive;
+        }
+
+        if (receive !== 'granted') {
+            return () => {};
+        }
+
+        const regListener = await PushNotifications.addListener('registration', async (token) => {
+            try {
+                localStorage.setItem(PUSH_TOKEN_STORAGE_KEY, token.value);
+                await fetch('/api/devices', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        token: token.value,
+                        platform: getNativePlatform(),
+                    }),
+                });
+            } catch (err) {
+                console.error('[Native] Failed to register push token with backend:', err);
+            }
+        });
+
+        const errListener = await PushNotifications.addListener('registrationError', (err) => {
+            console.error('[Native] Push registration error:', err);
+        });
+
+        const recvListener = await PushNotifications.addListener(
+            'pushNotificationReceived',
+            (notification) => {
+                const badgeNum = notification.data?.badge ? Number(notification.data.badge) : undefined;
+                if (badgeNum !== undefined && !Number.isNaN(badgeNum)) {
+                    void syncAppBadge(badgeNum);
+                }
+                notifyUnreadChanged(badgeNum);
+                void triggerHaptic('light');
+                handlers.onForegroundNotification?.({
+                    title: notification.title,
+                    body: notification.body,
+                    url: notification.data?.url,
+                    badge: badgeNum,
+                });
+            }
+        );
+
+        const tapListener = await PushNotifications.addListener(
+            'pushNotificationActionPerformed',
+            (action) => {
+                const targetUrl = action.notification.data?.url;
+                if (targetUrl && typeof targetUrl === 'string') {
+                    handlers.onNotificationTap?.(targetUrl);
+                }
+            }
+        );
+
+        await PushNotifications.register();
+
+        return () => {
+            void regListener.remove();
+            void errListener.remove();
+            void recvListener.remove();
+            void tapListener.remove();
+        };
+    } catch (err) {
+        console.warn('[Native] Push notifications unavailable:', err);
+        return () => {};
+    }
+}
+
+export async function unregisterNativePush(): Promise<void> {
+    if (typeof window === 'undefined') return;
+    const savedToken = localStorage.getItem(PUSH_TOKEN_STORAGE_KEY);
+    if (savedToken) {
+        try {
+            await fetch('/api/devices', {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: savedToken }),
+            });
+        } catch {
+            // Best effort during logout/delete
+        }
+        localStorage.removeItem(PUSH_TOKEN_STORAGE_KEY);
+    }
+    await syncAppBadge(0);
+}
+
+export async function nativeSocialLogin(
+    provider: 'google' | 'apple'
+): Promise<{ idToken: string; name?: string }> {
+    const { SocialLogin } = await import('@capgo/capacitor-social-login');
+
+    await SocialLogin.initialize({
+        google: {
+            webClientId: process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID || '',
+            iOSClientId: process.env.NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID || '',
+        },
+        apple: {
+            clientId: process.env.NEXT_PUBLIC_APPLE_CLIENT_ID || 'com.sleepyhollows.tns',
+        },
+    });
+
+    if (provider === 'google') {
+        const res = await SocialLogin.login({
+            provider: 'google',
+            options: {
+                scopes: ['email', 'profile'],
+            },
+        });
+        const result = res.result as { idToken?: string | null; profile?: { name?: string | null } };
+        if (!result?.idToken) {
+            throw new Error('Google Sign-In did not return an ID token');
+        }
+        return { idToken: result.idToken, name: result.profile?.name || undefined };
+    }
+
+    const res = await SocialLogin.login({
+        provider: 'apple',
+        options: {
+            scopes: ['email', 'name'],
+        },
+    });
+    const result = res.result as {
+        idToken?: string | null;
+        profile?: { givenName?: string | null; familyName?: string | null };
+    };
+    if (!result?.idToken) {
+        throw new Error('Apple Sign-In did not return an identity token');
+    }
+    const fullName = [result.profile?.givenName, result.profile?.familyName]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+    return { idToken: result.idToken, name: fullName || undefined };
+}
+
+export async function scheduleLocalSessionReminder(session: {
+    id: string;
+    date: string;
+    start_time: string;
+    hoursBefore?: number;
+}): Promise<boolean> {
+    if (!isNativeApp()) return false;
+    try {
+        const { LocalNotifications } = await import('@capacitor/local-notifications');
+        const perm = await LocalNotifications.requestPermissions();
+        if (perm.display !== 'granted') return false;
+
+        const startDate = new Date(`${session.date}T${session.start_time}`);
+        const hoursBefore = session.hoursBefore ?? 2;
+        const triggerAt = new Date(startDate.getTime() - hoursBefore * 60 * 60 * 1000);
+        if (triggerAt.getTime() <= Date.now()) return false;
+
+        // Stable numeric ID derived from session UUID
+        let hash = 0;
+        for (let i = 0; i < session.id.length; i++) {
+            hash = (hash * 31 + session.id.charCodeAt(i)) | 0;
+        }
+        const notificationId = Math.abs(hash % 2147483000) + 1;
+
+        await LocalNotifications.schedule({
+            notifications: [
+                {
+                    id: notificationId,
+                    title: 'Thursday Night Session Starting Soon 🎸',
+                    body: `Your session at Sleepy Hollows starts in ${hoursBefore} hours!`,
+                    schedule: { at: triggerAt },
+                    extra: { url: `/dashboard?session=${session.id}` },
+                },
+            ],
+        });
+        return true;
+    } catch (err) {
+        console.warn('[Native] Failed to schedule local reminder:', err);
+        return false;
+    }
+}

@@ -10,6 +10,7 @@ import { Song, SessionWithDetails } from '@/lib/types';
 import { formatDate } from '@/lib/utils';
 import { useSortableData } from '@/hooks/useSortableData';
 import { useToast } from '@/hooks/useToast';
+import { triggerHaptic } from '@/lib/native';
 
 const AddSongModal = dynamic(() => import('@/components/songs/AddSongModal'), { ssr: false });
 const FindSongModal = dynamic(() => import('@/components/songs/FindSongModal'), { ssr: false });
@@ -171,6 +172,7 @@ export default function SongsPage() {
     };
 
     const handleVote = async (song: Song) => {
+        void triggerHaptic('light');
         // Optimistic update
         setSongs(prev => prev.map(s => {
             if (s.id === song.id) {

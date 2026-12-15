@@ -1,9 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useSession } from 'next-auth/react';
+import { useSession, signOut } from 'next-auth/react';
 import { FaUser, FaMusic } from 'react-icons/fa';
 import { useToast } from '@/hooks/useToast';
+import { useConfirm } from '@/providers/ConfirmProvider';
+import { unregisterNativePush } from '@/lib/native';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Link from 'next/link';
@@ -33,7 +35,9 @@ type Capability = {
 
 export default function ProfilePage() {
     const toast = useToast();
+    const { confirm } = useConfirm();
     const { data: session, update: updateSession } = useSession();
+    const [isDeletingAccount, setIsDeletingAccount] = useState(false);
     const [user, setUser] = useState<User | null>(null);
     const [allCapabilities, setAllCapabilities] = useState<Capability[]>([]);
     const [loading, setLoading] = useState(true);
@@ -113,6 +117,36 @@ export default function ProfilePage() {
             }
         } catch (error) {
             console.error('Error fetching capabilities:', error);
+        }
+    };
+
+    const handleDeleteAccount = async () => {
+        const confirmed = await confirm({
+            title: 'Delete Account Permanently',
+            message:
+                'This will permanently delete your Sleepy Hollows account, profile, RSVPs, and push notification preferences. This action cannot be undone.',
+            confirmLabel: 'Delete My Account',
+            variant: 'danger',
+        });
+
+        if (!confirmed) return;
+
+        setIsDeletingAccount(true);
+        try {
+            await unregisterNativePush();
+            const res = await fetch('/api/profile', { method: 'DELETE' });
+            if (res.ok) {
+                toast.success('Your account has been deleted.');
+                await signOut({ callbackUrl: '/login' });
+            } else {
+                const data = await res.json().catch(() => ({}));
+                toast.error(data.error || 'Failed to delete account');
+            }
+        } catch (error) {
+            console.error('Error deleting account:', error);
+            toast.error('An error occurred while deleting your account');
+        } finally {
+            setIsDeletingAccount(false);
         }
     };
 
@@ -450,6 +484,22 @@ export default function ProfilePage() {
                                         day: 'numeric'
                                     })}
                                 </p>
+                            </div>
+
+                            <div className="pt-6 border-t border-border">
+                                <h3 className="text-sm font-semibold text-red-400 mb-2">Danger Zone</h3>
+                                <p className="text-xs text-text-secondary mb-3">
+                                    Permanently delete your account and personal information from Sleepy Hollows Studios.
+                                </p>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    onClick={handleDeleteAccount}
+                                    disabled={isDeletingAccount}
+                                    className="text-red-400 hover:text-red-300 border border-red-500/30 hover:bg-red-500/10 text-xs"
+                                >
+                                    {isDeletingAccount ? 'Deleting Account...' : 'Delete Account'}
+                                </Button>
                             </div>
                         </div>
                     </div>

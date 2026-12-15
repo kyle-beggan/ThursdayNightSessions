@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import Providers from "./providers";
@@ -14,7 +14,23 @@ export const metadata: Metadata = {
   description: "Band rehearsal scheduling and communication for Sleepy Hollows Studios",
   icons: {
     icon: "/logo.png",
+    apple: "/logo.png",
   },
+  appleWebApp: {
+    capable: true,
+    title: "Sleepy Hollows",
+    statusBarStyle: "black-translucent",
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: dark)", color: "#0a0a0a" },
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+  ],
 };
 
 export default function RootLayout({

@@ -1,121 +1,184 @@
-import type { NextAuthOptions } from "next-auth";
-import GoogleProvider from "next-auth/providers/google";
-import FacebookProvider from "next-auth/providers/facebook";
+import type { NextAuthOptions } from 'next-auth';
+import GoogleProvider from 'next-auth/providers/google';
+import FacebookProvider from 'next-auth/providers/facebook';
+import AppleProvider from 'next-auth/providers/apple';
+import CredentialsProvider from 'next-auth/providers/credentials';
 import { supabaseAdmin } from '@/lib/supabase/admin';
+import { verifyAppleIdToken, verifyGoogleIdToken } from '@/lib/social-token';
+
+async function ensureSupabaseUser(params: {
+    email: string;
+    name?: string | null;
+    image?: string | null;
+    preserveExistingName?: boolean;
+}): Promise<string | null> {
+    const { email, name, image, preserveExistingName } = params;
+    const {
+        data: { users },
+    } = await supabaseAdmin.auth.admin.listUsers();
+    const existingUser = users?.find((u) => u.email === email);
+
+    let supabaseUserId: string;
+
+    if (!existingUser) {
+        const { data: newAuthUser, error: createError } = await supabaseAdmin.auth.admin.createUser({
+            email,
+            email_confirm: true,
+            user_metadata: {
+                name: name || email.split('@')[0],
+                avatar_url: image,
+            },
+        });
+
+        if (createError || !newAuthUser.user) {
+            console.error('Error creating Supabase auth user:', createError);
+            return null;
+        }
+
+        supabaseUserId = newAuthUser.user.id;
+
+        const { error: insertError } = await supabaseAdmin.from('users').insert({
+            id: supabaseUserId,
+            email,
+            name: name || email.split('@')[0],
+            phone: '',
+            user_type: 'user',
+            status: 'pending',
+        });
+
+        if (insertError) {
+            console.error('Error creating user record:', insertError);
+            return null;
+        }
+    } else {
+        supabaseUserId = existingUser.id;
+
+        const { data: publicUser } = await supabaseAdmin
+            .from('users')
+            .select('id, name')
+            .eq('id', supabaseUserId)
+            .single();
+
+        if (!publicUser) {
+            const { error: insertError } = await supabaseAdmin.from('users').insert({
+                id: supabaseUserId,
+                email,
+                name: name || email.split('@')[0],
+                phone: '',
+                user_type: 'user',
+                status: 'pending',
+            });
+
+            if (insertError) {
+                console.error('Error creating user record for existing auth user:', insertError);
+                return null;
+            }
+        } else {
+            const updates: Record<string, string> = {
+                last_sign_in_at: new Date().toISOString(),
+            };
+            if (name && (!preserveExistingName || !publicUser.name || publicUser.name === 'Unknown')) {
+                updates.name = name;
+            }
+            await supabaseAdmin.from('users').update(updates).eq('id', supabaseUserId);
+        }
+    }
+
+    return supabaseUserId;
+}
+
 export const authOptions: NextAuthOptions = {
     providers: [
         GoogleProvider({
-            clientId: process.env.GOOGLE_CLIENT_ID || "",
-            clientSecret: process.env.GOOGLE_CLIENT_SECRET || "",
+            clientId: process.env.GOOGLE_CLIENT_ID || '',
+            clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+        }),
+        AppleProvider({
+            clientId: process.env.APPLE_ID || '',
+            clientSecret: process.env.APPLE_SECRET || '',
         }),
         FacebookProvider({
-            clientId: process.env.FACEBOOK_CLIENT_ID || "",
-            clientSecret: process.env.FACEBOOK_CLIENT_SECRET || "",
+            clientId: process.env.FACEBOOK_CLIENT_ID || '',
+            clientSecret: process.env.FACEBOOK_CLIENT_SECRET || '',
+        }),
+        CredentialsProvider({
+            id: 'native-social',
+            name: 'Native Social Sign-In',
+            credentials: {
+                provider: { label: 'Provider', type: 'text' },
+                idToken: { label: 'ID Token', type: 'text' },
+                name: { label: 'Name', type: 'text' },
+            },
+            async authorize(credentials) {
+                if (!credentials?.provider || !credentials?.idToken) {
+                    return null;
+                }
+
+                try {
+                    const profile =
+                        credentials.provider === 'apple'
+                            ? await verifyAppleIdToken(credentials.idToken, credentials.name)
+                            : credentials.provider === 'google'
+                              ? await verifyGoogleIdToken(credentials.idToken)
+                              : null;
+
+                    if (!profile?.email) return null;
+
+                    const supabaseUserId = await ensureSupabaseUser({
+                        email: profile.email,
+                        name: profile.name,
+                        image: profile.image,
+                        preserveExistingName: credentials.provider === 'apple',
+                    });
+
+                    if (!supabaseUserId) return null;
+
+                    return {
+                        id: supabaseUserId,
+                        email: profile.email,
+                        name: profile.name,
+                        image: profile.image,
+                        userType: 'user',
+                        status: 'pending',
+                    };
+                } catch (err) {
+                    console.error('[Auth] Native social token verification failed:', err);
+                    return null;
+                }
+            },
         }),
     ],
     callbacks: {
-        async signIn({ user }) {
+        async signIn({ user, account }) {
+            // Native social login already provisioned and resolved the Supabase UUID in authorize()
+            if (account?.provider === 'native-social') {
+                return Boolean(user.id);
+            }
+
             if (!user.email) return false;
 
             try {
-                // Check if user exists in Supabase Auth
-                const { data: { users } } = await supabaseAdmin.auth.admin.listUsers();
-                const existingUser = users?.find(u => u.email === user.email);
+                const supabaseUserId = await ensureSupabaseUser({
+                    email: user.email,
+                    name: user.name,
+                    image: user.image,
+                    preserveExistingName: account?.provider === 'apple',
+                });
 
-                let supabaseUserId: string;
+                if (!supabaseUserId) return false;
 
-                if (!existingUser) {
-                    // Create new user in Supabase Auth
-                    const { data: newAuthUser, error: createError } = await supabaseAdmin.auth.admin.createUser({
-                        email: user.email,
-                        email_confirm: true,
-                        user_metadata: {
-                            name: user.name,
-                            avatar_url: user.image,
-                        }
-                    });
-
-                    if (createError || !newAuthUser.user) {
-                        console.error("Error creating Supabase auth user:", createError);
-                        return false;
-                    }
-
-                    supabaseUserId = newAuthUser.user.id;
-
-                    // Create user record in users table with pending status
-                    const { error: insertError } = await supabaseAdmin
-                        .from('users')
-                        .insert({
-                            id: supabaseUserId,
-                            email: user.email,
-                            name: user.name || 'Unknown',
-                            phone: '', // Will need to be updated later
-                            user_type: 'user',
-                            status: 'pending',
-                        });
-
-                    if (insertError) {
-                        console.error("Error creating user record:", insertError);
-                        return false;
-                    }
-                } else {
-                    supabaseUserId = existingUser.id;
-
-                    // Check if user exists in public.users
-                    const { data: publicUser } = await supabaseAdmin
-                        .from('users')
-                        .select('id')
-                        .eq('id', supabaseUserId)
-                        .single();
-
-                    if (!publicUser) {
-                        // User exists in Auth but not in public table - Create record
-                        const { error: insertError } = await supabaseAdmin
-                            .from('users')
-                            .insert({
-                                id: supabaseUserId,
-                                email: user.email,
-                                name: user.name || 'Unknown',
-                                phone: '',
-                                user_type: 'user',
-                                status: 'pending', // Default to pending for "new" public records
-                            });
-
-                        if (insertError) {
-                            console.error("Error creating user record for existing auth user:", insertError);
-                            return false;
-                        }
-                    } else {
-                        // Update existing user's name and last_sign_in_at
-                        await supabaseAdmin
-                            .from('users')
-                            .update({
-                                name: user.name || 'Unknown',
-                                last_sign_in_at: new Date().toISOString(),
-                            })
-                            .eq('id', supabaseUserId);
-                    }
-                }
-
-                // Store Supabase user ID for use in session callback
                 user.id = supabaseUserId;
-
                 return true;
             } catch (error) {
-                console.error("Error in signIn callback:", error);
+                console.error('Error in signIn callback:', error);
                 return false;
             }
         },
         async jwt({ token, user, trigger }) {
-            // Initial sign in or update
             if (user) {
                 token.id = user.id;
             }
 
-            // If we have an ID but no status (or on every req if we want real-time), fetch status
-            // Taking a balanced approach: fetch if missing or if forced update
-            // If we have an ID but no status (or on every req if we want real-time), fetch status
-            // Taking a balanced approach: fetch if missing or if forced update
             if (token.id && (!token.status || trigger === 'update')) {
                 const { data: userData } = await supabaseAdmin
                     .from('users')
@@ -127,7 +190,7 @@ export const authOptions: NextAuthOptions = {
                     token.status = userData.status;
                     token.userType = userData.user_type;
                     token.phone = userData.phone;
-                    if (userData.image) token.picture = userData.image; // optional: sync avatar
+                    if (userData.image) token.picture = userData.image;
                 }
             }
 
@@ -135,10 +198,7 @@ export const authOptions: NextAuthOptions = {
         },
         async session({ session, token }) {
             if (session.user && token.id) {
-                const userId = token.id as string;
-                session.user.id = userId;
-
-                // Pass properties from token to session
+                session.user.id = token.id as string;
                 session.user.status = token.status as string;
                 session.user.userType = token.userType as string;
                 session.user.phone = token.phone as string;
@@ -146,8 +206,6 @@ export const authOptions: NextAuthOptions = {
             }
             return session;
         },
-
-
     },
     pages: {
         signIn: '/login',

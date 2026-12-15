@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Sleepy Hollows</string>
+    <string name="title_activity_main">Sleepy Hollows</string>
+    <string name="package_name">com.sleepyhollows.tns</string>
+    <string name="custom_url_scheme">com.sleepyhollows.tns</string>
+</resources>

@@ -7,6 +7,7 @@ import { Menu, Transition } from '@headlessui/react';
 import { Fragment, useState, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { useTheme } from '@/providers/ThemeProvider';
+import { unregisterNativePush } from '@/lib/native';
 
 const CreateSessionModal = dynamic(() => import('@/components/admin/CreateSessionModal'), { ssr: false });
 
@@ -31,7 +32,7 @@ export default function Header() {
 
     return (
         <>
-            <header className="w-full bg-surface/50 backdrop-blur-lg border-b border-border sticky top-0 z-50">
+            <header className="w-full bg-surface/50 backdrop-blur-lg border-b border-border sticky top-0 z-50 pt-[env(safe-area-inset-top)]">
                 <div className="w-full flex justify-center py-4 relative">
                     {/* Theme Toggle - Absolute Left */}
                     <div className="absolute left-4 top-1/2 -translate-y-1/2 z-10">
@@ -143,7 +144,10 @@ export default function Header() {
                                                 <Menu.Item>
                                                     {({ active }) => (
                                                         <button
-                                                            onClick={() => signOut({ callbackUrl: '/login' })}
+                                                            onClick={async () => {
+                                                                await unregisterNativePush();
+                                                                await signOut({ callbackUrl: '/login' });
+                                                            }}
                                                             className={`${active ? 'bg-surface-hover' : ''
                                                                 } block w-full text-left px-4 py-2 text-sm text-red-400 transition-colors`}
                                                         >

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { SessionWithDetails } from '@/lib/types';
 import SessionIndicator from '../calendar/SessionIndicator';
@@ -120,6 +120,22 @@ export default function MonthlySessionsView({ sessions, onRefresh }: MonthlySess
             upcomingSessionsByMonth: upcomingByMonth,
             pastSessionsByMonth: pastByMonth,
         };
+    }, [sessions]);
+
+    // Open session modal automatically when deep-linked via push notification (?session=<id>)
+    useEffect(() => {
+        if (typeof window === 'undefined' || sessions.length === 0) return;
+        const params = new URLSearchParams(window.location.search);
+        const deepLinkedId = params.get('session');
+        if (deepLinkedId) {
+            const match = sessions.find((s) => s.id === deepLinkedId);
+            if (match) {
+                setSelectedSession(match);
+                params.delete('session');
+                const cleanUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
+                window.history.replaceState({}, '', cleanUrl);
+            }
+        }
     }, [sessions]);
 
     // Update selected session when sessions list changes (e.g. after refresh)

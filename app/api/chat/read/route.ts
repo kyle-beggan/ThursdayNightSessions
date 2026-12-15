@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabase/admin';
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { getUsersUnreadSummaries } from '@/lib/push';
 
 export async function POST(request: Request) {
     try {
@@ -13,8 +14,6 @@ export async function POST(request: Request) {
 
         const { sessionId } = await request.json();
 
-        
-        // Check if a receipt already exists
         const query = supabaseAdmin
             .from('chat_read_receipts')
             .select('id')
@@ -27,25 +26,20 @@ export async function POST(request: Request) {
         }
 
         const { data: existingReceipt } = await query.single();
+        const now = new Date().toISOString();
 
         let error;
         if (existingReceipt) {
-            // Update existing
-            const updateQuery = supabaseAdmin
+            ({ error } = await supabaseAdmin
                 .from('chat_read_receipts')
-                .update({ last_read_at: new Date().toISOString() })
-                .eq('id', existingReceipt.id);
-            ({ error } = await updateQuery);
+                .update({ last_read_at: now })
+                .eq('id', existingReceipt.id));
         } else {
-            // Insert new
-            const insertQuery = supabaseAdmin
-                .from('chat_read_receipts')
-                .insert({
-                    user_id: session.user.id,
-                    session_id: sessionId || null,
-                    last_read_at: new Date().toISOString()
-                });
-            ({ error } = await insertQuery);
+            ({ error } = await supabaseAdmin.from('chat_read_receipts').insert({
+                user_id: session.user.id,
+                session_id: sessionId || null,
+                last_read_at: now,
+            }));
         }
 
         if (error) {
@@ -53,7 +47,18 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Failed' }, { status: 500 });
         }
 
-        return NextResponse.json({ success: true });
+        const summaries = await getUsersUnreadSummaries([session.user.id]);
+        const summary = summaries[session.user.id] || {
+            globalCount: 0,
+            sessionCount: 0,
+            totalCount: 0,
+        };
+
+        return NextResponse.json({
+            success: true,
+            unreadCount: summary.globalCount,
+            totalUnreadCount: summary.totalCount,
+        });
     } catch (error) {
         console.error('Error in POST /api/chat/read:', error);
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

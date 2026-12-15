@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useChat } from '@/hooks/useChat';
 import MessageBubble from './MessageBubble';
 import Button from '@/components/ui/Button';
+import { notifyUnreadChanged, syncAppBadge, triggerHaptic } from '@/lib/native';
 
 interface ChatWindowProps {
     sessionId?: string | null;
@@ -24,15 +25,24 @@ export default function ChatWindow({ sessionId = null, className = '' }: ChatWin
         scrollToBottom();
     }, [messages]);
 
-    // Mark as read on mount
+    // Mark as read on mount and immediately sync app icon + nav unread badges
     useEffect(() => {
         const markAsRead = async () => {
             try {
-                await fetch('/api/chat/read', {
+                const res = await fetch('/api/chat/read', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ sessionId })
                 });
+                if (res.ok) {
+                    const data = await res.json();
+                    if (typeof data.totalUnreadCount === 'number') {
+                        void syncAppBadge(data.totalUnreadCount);
+                        notifyUnreadChanged(data.totalUnreadCount);
+                    } else {
+                        notifyUnreadChanged();
+                    }
+                }
             } catch (error) {
                 console.error('Failed to mark chat as read:', error);
             }
@@ -47,6 +57,7 @@ export default function ChatWindow({ sessionId = null, className = '' }: ChatWin
         setIsSending(true);
         try {
             await sendMessage(newMessage);
+            void triggerHaptic('light');
             setNewMessage('');
         } catch (error) {
             console.error('Failed to send:', error);

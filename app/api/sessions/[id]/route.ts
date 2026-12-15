@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { hasValidPhone, isTwilioConfigured, sendBulkSMS } from '@/lib/twilio';
+import { isPushConfigured, sendPushToUsers } from '@/lib/push';
 
 export async function GET(
     request: NextRequest,
@@ -149,22 +150,30 @@ export async function DELETE(
             }
 
             const commitments = sessionData.session_commitments as unknown as Commitment[];
-            const recipients = commitments
-                .filter((c) => !c.status || c.status === 'confirmed')
+            const confirmedCommitments = commitments.filter((c) => !c.status || c.status === 'confirmed');
+            const confirmedUserIds = confirmedCommitments.map((c) => c.user_id).filter(Boolean);
+            const recipients = confirmedCommitments
                 .map((c) => c.users)
                 .filter((u): u is { name: string; phone: string } => Boolean(u && hasValidPhone(u.phone)));
 
             recipientsCount = recipients.length;
 
-            if (recipients.length > 0) {
-                if (isTwilioConfigured()) {
-                    const result = await sendBulkSMS(recipients, message, '[SMS Cancellation]');
-                    sentCount = result.sentCount;
-                    failCount = result.failCount;
-                } else {
-                    console.warn('[SMS] Twilio client not configured. Skipping SMS sending.');
-                }
-            }
+            await Promise.all([
+                recipients.length > 0 && isTwilioConfigured()
+                    ? sendBulkSMS(recipients, message, '[SMS Cancellation]').then((result) => {
+                        sentCount = result.sentCount;
+                        failCount = result.failCount;
+                    })
+                    : Promise.resolve(),
+                confirmedUserIds.length > 0 && isPushConfigured()
+                    ? sendPushToUsers(confirmedUserIds, {
+                        title: 'Session Cancelled',
+                        body: message.length > 180 ? `${message.slice(0, 177)}...` : message,
+                        url: '/dashboard',
+                        type: 'cancellation',
+                    })
+                    : Promise.resolve(),
+            ]);
         }
 
         return NextResponse.json({ success: true, sentCount, failCount, totalRecipients: recipientsCount });

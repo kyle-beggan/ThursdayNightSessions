@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
+import { UNREAD_CHANGED_EVENT } from '@/lib/native';
 
 interface NavItem {
     name: string;
@@ -67,7 +68,14 @@ export default function Sidebar() {
         };
 
         fetchUnreadCount();
-        return () => controller.abort();
+        const handleUnreadChanged = () => {
+            void fetchUnreadCount();
+        };
+        window.addEventListener(UNREAD_CHANGED_EVENT, handleUnreadChanged);
+        return () => {
+            controller.abort();
+            window.removeEventListener(UNREAD_CHANGED_EVENT, handleUnreadChanged);
+        };
     }, [userId]);
 
     return (

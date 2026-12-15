@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { hasValidPhone, isTwilioConfigured, sendBulkSMS } from '@/lib/twilio';
+import { isPushConfigured, sendPushToUsers } from '@/lib/push';
 import { format } from 'date-fns';
 
 export async function POST(request: Request) {
@@ -13,13 +14,15 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
-        // 2. Validate Twilio Config
-        if (!isTwilioConfigured()) {
-            console.error('Twilio configuration missing');
+        // 2. Validate SMS or Push Config
+        const smsEnabled = isTwilioConfigured();
+        const pushEnabled = isPushConfigured();
+        if (!smsEnabled && !pushEnabled) {
+            console.error('Neither Twilio SMS nor Firebase Push is configured');
             return NextResponse.json(
                 {
-                    error: 'SMS service not configured',
-                    details: 'Missing TWILIO credentials',
+                    error: 'Notification service not configured',
+                    details: 'Missing TWILIO and FIREBASE credentials',
                 },
                 { status: 503 }
             );
@@ -53,7 +56,11 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Session not found' }, { status: 404 });
         }
 
-        // 4. Filter Users with Valid Phones
+        // 4. Filter Users with Valid Phones & Collect All Committed User IDs for Push
+        const committedUserIds: string[] = sessionData.session_commitments
+            .map((c: { user_id: string }) => c.user_id)
+            .filter(Boolean);
+
         const recipients = sessionData.session_commitments
             .map((c: { users: { name: string; phone: string | null } }) => c.users)
             .filter(
@@ -61,7 +68,7 @@ export async function POST(request: Request) {
                     Boolean(u && hasValidPhone(u.phone))
             );
 
-        if (recipients.length === 0) {
+        if (recipients.length === 0 && (!pushEnabled || committedUserIds.length === 0)) {
             return NextResponse.json({
                 message: 'No players with phone numbers found for this session',
                 sentCount: 0,
@@ -76,13 +83,28 @@ export async function POST(request: Request) {
             messageBody = `Reminder: You have a session at Sleepy Hollows on ${sessionDate} at ${sessionTime}. See you there! 🎸`;
         }
 
-        // 6. Send Messages in Parallel
-        const { sentCount, failCount } = await sendBulkSMS(recipients, messageBody, '[SMS]');
+        // 6. Send SMS & Native Push Notifications in Parallel
+        const [smsResult, pushResult] = await Promise.all([
+            smsEnabled && recipients.length > 0
+                ? sendBulkSMS(recipients, messageBody, '[SMS]')
+                : Promise.resolve({ sentCount: 0, failCount: 0 }),
+            pushEnabled && committedUserIds.length > 0
+                ? sendPushToUsers(committedUserIds, {
+                    title: 'Sleepy Hollows Session Reminder 🎸',
+                    body: messageBody.length > 180 ? `${messageBody.slice(0, 177)}...` : messageBody,
+                    url: `/dashboard?session=${sessionId}`,
+                    type: 'reminder',
+                    sessionId,
+                })
+                : Promise.resolve({ sentCount: 0, failCount: 0 }),
+        ]);
 
         return NextResponse.json({
             success: true,
-            sentCount,
-            failCount,
+            sentCount: Math.max(smsResult.sentCount, pushResult.sentCount),
+            smsSentCount: smsResult.sentCount,
+            pushSentCount: pushResult.sentCount,
+            failCount: smsResult.failCount,
             totalRecipients: recipients.length,
         });
     } catch (error: unknown) {

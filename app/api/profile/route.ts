@@ -121,3 +121,44 @@ export async function PATCH(request: Request) {
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }
 }
+
+// DELETE - Self-service account deletion (required for Apple App Store & Google Play Store)
+export async function DELETE() {
+    try {
+        const session = await getServerSession(authOptions);
+        if (!session?.user?.id) {
+            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+
+        const userId = session.user.id;
+
+        // Clean up dependent user records in parallel (tables with ON DELETE CASCADE also clean up automatically)
+        await Promise.all([
+            supabaseAdmin.from('user_device_tokens').delete().eq('user_id', userId),
+            supabaseAdmin.from('chat_read_receipts').delete().eq('user_id', userId),
+            supabaseAdmin.from('user_capabilities').delete().eq('user_id', userId),
+            supabaseAdmin.from('session_commitments').delete().eq('user_id', userId),
+            supabaseAdmin.from('session_visibility').delete().eq('user_id', userId),
+        ]);
+
+        const { error: deleteUserError } = await supabaseAdmin
+            .from('users')
+            .delete()
+            .eq('id', userId);
+
+        if (deleteUserError) {
+            console.error('Error deleting public user record:', deleteUserError);
+            return NextResponse.json({ error: 'Failed to delete account' }, { status: 500 });
+        }
+
+        const { error: deleteAuthError } = await supabaseAdmin.auth.admin.deleteUser(userId);
+        if (deleteAuthError) {
+            console.error('Error deleting Supabase Auth user:', deleteAuthError);
+        }
+
+        return NextResponse.json({ success: true });
+    } catch (error) {
+        console.error('Error in DELETE /api/profile:', error);
+        return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    }
+}

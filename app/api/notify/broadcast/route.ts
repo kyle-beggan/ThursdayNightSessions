@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { hasValidPhone, isTwilioConfigured, sendBulkSMS } from '@/lib/twilio';
+import { isPushConfigured, sendPushToUsers } from '@/lib/push';
 
 export async function POST(request: Request) {
     try {
@@ -12,13 +13,15 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
         }
 
-        // 2. Validate Twilio Config
-        if (!isTwilioConfigured()) {
-            console.error('Twilio configuration missing');
+        // 2. Validate SMS or Push Config
+        const smsEnabled = isTwilioConfigured();
+        const pushEnabled = isPushConfigured();
+        if (!smsEnabled && !pushEnabled) {
+            console.error('Neither Twilio SMS nor Firebase Push is configured');
             return NextResponse.json(
                 {
-                    error: 'SMS service not configured',
-                    details: 'Missing TWILIO credentials',
+                    error: 'Notification service not configured',
+                    details: 'Missing TWILIO and FIREBASE credentials',
                 },
                 { status: 503 }
             );
@@ -44,21 +47,37 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Failed to retrieve recipients' }, { status: 500 });
         }
 
-        // 4. Filter Users with Valid Phones
+        // 4. Filter Users with Valid Phones & Collect User IDs for Push
+        const allUserIds = users.map((u: { id: string }) => u.id).filter(Boolean);
         const recipients = users.filter(
             (u: { name: string; phone: string | null }): u is { name: string; phone: string } =>
                 hasValidPhone(u.phone)
         );
 
-        if (recipients.length === 0) {
+        if (recipients.length === 0 && (!pushEnabled || allUserIds.length === 0)) {
             return NextResponse.json({
                 message: 'No approved users with valid phone numbers found',
                 sentCount: 0,
             });
         }
 
-        // 5. Send Messages in Parallel
-        const { sentCount, failCount } = await sendBulkSMS(recipients, messageBody, '[SMS Broadcast]');
+        // 5. Send SMS & Native Push Notifications in Parallel
+        const [smsResult, pushResult] = await Promise.all([
+            smsEnabled && recipients.length > 0
+                ? sendBulkSMS(recipients, messageBody, '[SMS Broadcast]')
+                : Promise.resolve({ sentCount: 0, failCount: 0 }),
+            pushEnabled && allUserIds.length > 0
+                ? sendPushToUsers(allUserIds, {
+                    title: 'Sleepy Hollows Announcement 📣',
+                    body: messageBody.length > 180 ? `${messageBody.slice(0, 177)}...` : messageBody,
+                    url: '/dashboard',
+                    type: 'broadcast',
+                })
+                : Promise.resolve({ sentCount: 0, failCount: 0 }),
+        ]);
+
+        const sentCount = Math.max(smsResult.sentCount, pushResult.sentCount);
+        const failCount = smsResult.failCount;
 
         // 6. Log to notifications audit trail if any messages were successfully sent
         if (sentCount > 0) {
