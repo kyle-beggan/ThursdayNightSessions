@@ -55,7 +55,8 @@ export async function verifyGoogleIdToken(idToken: string): Promise<VerifiedSoci
 
     const allowedClientIds = [
         process.env.GOOGLE_CLIENT_ID,
-        process.env.GOOGLE_IOS_CLIENT_ID,
+        process.env.GOOGLE_IOS_CLIENT_ID ||
+            '1081484036232-7icfb3auuat1vu4mre7va883h74bgap9.apps.googleusercontent.com',
         process.env.GOOGLE_ANDROID_CLIENT_ID,
         process.env.NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID,
         process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID,

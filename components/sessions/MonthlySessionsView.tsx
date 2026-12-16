@@ -27,6 +27,7 @@ export default function MonthlySessionsView({ sessions, onRefresh }: MonthlySess
     const { confirm } = useConfirm();
 
     const [selectedSession, setSelectedSession] = useState<SessionWithDetails | null>(null);
+    const [selectedSessionTab, setSelectedSessionTab] = useState<'details' | 'chat'>('details');
     const [sessionToDelete, setSessionToDelete] = useState<SessionWithDetails | null>(null);
     const [isDeletingSession, setIsDeletingSession] = useState(false);
 
@@ -122,16 +123,19 @@ export default function MonthlySessionsView({ sessions, onRefresh }: MonthlySess
         };
     }, [sessions]);
 
-    // Open session modal automatically when deep-linked via push notification (?session=<id>)
+    // Open session modal automatically when deep-linked via push notification (?session=<id>&tab=chat)
     useEffect(() => {
         if (typeof window === 'undefined' || sessions.length === 0) return;
         const params = new URLSearchParams(window.location.search);
         const deepLinkedId = params.get('session');
+        const requestedTab = params.get('tab') === 'chat' ? 'chat' : 'details';
         if (deepLinkedId) {
             const match = sessions.find((s) => s.id === deepLinkedId);
             if (match) {
                 setSelectedSession(match);
+                setSelectedSessionTab(requestedTab);
                 params.delete('session');
+                params.delete('tab');
                 const cleanUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
                 window.history.replaceState({}, '', cleanUrl);
             }
@@ -307,8 +311,12 @@ export default function MonthlySessionsView({ sessions, onRefresh }: MonthlySess
             {selectedSession && (
                 <SessionModal
                     isOpen={!!selectedSession}
-                    onClose={() => setSelectedSession(null)}
+                    onClose={() => {
+                        setSelectedSession(null);
+                        setSelectedSessionTab('details');
+                    }}
                     session={selectedSession}
+                    initialTab={selectedSessionTab}
                     onUpdate={() => {
                         onRefresh();
                         // Don't close here, let the modal handle closing if needed (e.g. RSVP)

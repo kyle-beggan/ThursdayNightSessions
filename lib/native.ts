@@ -215,13 +215,40 @@ export async function nativeSocialLogin(
 ): Promise<{ idToken: string; name?: string }> {
     const { SocialLogin } = await import('@capgo/capacitor-social-login');
 
+    let googleWebClientId = process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID || '';
+    let googleIosClientId =
+        process.env.NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID ||
+        '1081484036232-7icfb3auuat1vu4mre7va883h74bgap9.apps.googleusercontent.com';
+    let appleClientId = process.env.NEXT_PUBLIC_APPLE_CLIENT_ID || 'com.sleepyhollows.tns';
+
+    try {
+        const cfgRes = await fetch('/api/auth/mobile-config', { cache: 'no-store' });
+        if (cfgRes.ok) {
+            const cfg = (await cfgRes.json()) as {
+                googleWebClientId?: string;
+                googleIosClientId?: string;
+                appleClientId?: string;
+            };
+            if (cfg.googleWebClientId) googleWebClientId = cfg.googleWebClientId;
+            if (cfg.googleIosClientId) googleIosClientId = cfg.googleIosClientId;
+            if (cfg.appleClientId) appleClientId = cfg.appleClientId;
+        }
+    } catch {
+        // Fall back to default/build-time values if offline
+    }
+
+    if (provider === 'google' && !googleIosClientId) {
+        throw new Error('Google Sign-In is not configured for iOS yet.');
+    }
+
     await SocialLogin.initialize({
         google: {
-            webClientId: process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID || '',
-            iOSClientId: process.env.NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID || '',
+            webClientId: googleWebClientId || undefined,
+            iOSClientId: googleIosClientId,
+            iOSServerClientId: googleWebClientId || undefined,
         },
         apple: {
-            clientId: process.env.NEXT_PUBLIC_APPLE_CLIENT_ID || 'com.sleepyhollows.tns',
+            clientId: appleClientId,
         },
     });
 

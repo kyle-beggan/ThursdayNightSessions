@@ -56,6 +56,19 @@
 	<string>Sleepy Hollows accesses your photo library so you can upload session photos and profile avatars.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Sleepy Hollows saves session photos to your photo library when you download them.</string>
+	<key>GIDClientID</key>
+	<string>1081484036232-7icfb3auuat1vu4mre7va883h74bgap9.apps.googleusercontent.com</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.1081484036232-7icfb3auuat1vu4mre7va883h74bgap9</string>
+			</array>
+		</dict>
+	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
 </dict>

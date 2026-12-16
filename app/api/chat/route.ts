@@ -120,14 +120,61 @@ export async function POST(request: NextRequest) {
             void (async () => {
                 try {
                     let recipientIds: string[] = [];
+                    let notificationTitle = `${senderName} • Band Chat`;
+
                     if (sessionId) {
-                        const { data: commitments } = await supabaseAdmin
-                            .from('session_commitments')
-                            .select('user_id')
-                            .eq('session_id', sessionId);
-                        recipientIds = (commitments || [])
-                            .map((c) => c.user_id as string)
-                            .filter((id) => id !== session.user.id);
+                        const [
+                            { data: sessionMeta },
+                            { data: commitments },
+                            { data: visibilityRows },
+                            { data: approvedUsers },
+                        ] = await Promise.all([
+                            supabaseAdmin
+                                .from('sessions')
+                                .select('date, is_public')
+                                .eq('id', sessionId)
+                                .single(),
+                            supabaseAdmin
+                                .from('session_commitments')
+                                .select('user_id')
+                                .eq('session_id', sessionId),
+                            supabaseAdmin
+                                .from('session_visibility')
+                                .select('user_id')
+                                .eq('session_id', sessionId),
+                            supabaseAdmin
+                                .from('users')
+                                .select('id, user_type')
+                                .eq('status', 'approved'),
+                        ]);
+
+                        if (sessionMeta?.date) {
+                            const formattedDate = new Date(
+                                `${sessionMeta.date}T00:00:00`
+                            ).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+                            notificationTitle = `${senderName} • ${formattedDate} Session`;
+                        } else {
+                            notificationTitle = `${senderName} • Session Chat`;
+                        }
+
+                        if (sessionMeta?.is_public === false) {
+                            // Private session: notify committed players, explicitly visible users, and admins
+                            const allowedSet = new Set<string>();
+                            for (const c of commitments || []) allowedSet.add(c.user_id as string);
+                            for (const v of visibilityRows || []) allowedSet.add(v.user_id as string);
+                            for (const u of approvedUsers || []) {
+                                if (u.user_type === 'admin') allowedSet.add(u.id as string);
+                            }
+                            allowedSet.delete(session.user.id);
+                            recipientIds = [...allowedSet];
+                        } else {
+                            // Public session: notify all approved users (including RSVP'd players)
+                            const allSet = new Set<string>();
+                            for (const u of approvedUsers || []) allSet.add(u.id as string);
+                            for (const c of commitments || []) allSet.add(c.user_id as string);
+                            allSet.delete(session.user.id);
+                            recipientIds = [...allSet];
+                        }
                     } else {
                         const { data: users } = await supabaseAdmin
                             .from('users')
@@ -140,9 +187,9 @@ export async function POST(request: NextRequest) {
 
                     if (recipientIds.length > 0) {
                         await sendPushToUsers(recipientIds, {
-                            title: sessionId ? `${senderName} • Session Chat` : `${senderName} • Band Chat`,
+                            title: notificationTitle,
                             body: preview,
-                            url: sessionId ? `/dashboard?session=${sessionId}` : '/chat',
+                            url: sessionId ? `/dashboard?session=${sessionId}&tab=chat` : '/chat',
                             type: sessionId ? 'session_chat' : 'chat',
                             sessionId: sessionId || null,
                         });

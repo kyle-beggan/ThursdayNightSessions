@@ -19,9 +19,10 @@ interface SessionModalProps {
     onClose: () => void;
     session: SessionWithDetails;
     onUpdate: () => void;
+    initialTab?: 'details' | 'chat';
 }
 
-export default function SessionModal({ isOpen, onClose, session, onUpdate }: SessionModalProps) {
+export default function SessionModal({ isOpen, onClose, session, onUpdate, initialTab = 'details' }: SessionModalProps) {
     const toast = useToast();
     const { confirm } = useConfirm();
     const { data: sessionData } = useSession();
@@ -41,7 +42,13 @@ export default function SessionModal({ isOpen, onClose, session, onUpdate }: Ses
     const [isLoadingCapabilities, setIsLoadingCapabilities] = useState(false);
     const [isUploading, setIsUploading] = useState(false);
     const [uploadError, setUploadError] = useState<string | null>(null);
-    const [mainTab, setMainTab] = useState<'details' | 'chat'>('details');
+    const [mainTab, setMainTab] = useState<'details' | 'chat'>(initialTab);
+
+    useEffect(() => {
+        if (isOpen) {
+            setMainTab(initialTab);
+        }
+    }, [isOpen, initialTab]);
     const [subTab, setSubTab] = useState<'players' | 'recordings' | 'photos' | 'visibility'>('players');
 
     // Visibility State
