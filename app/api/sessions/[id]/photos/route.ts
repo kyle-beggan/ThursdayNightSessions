@@ -2,33 +2,45 @@ import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
+import { getBlockedUserIds } from '@/lib/moderation';
 
 export async function GET(
     request: Request,
     { params }: { params: Promise<{ id: string }> }
 ) {
-    const { id } = await params;
-    const supabase = await createClient();
+    const [{ id }, session, supabase] = await Promise.all([
+        params,
+        getServerSession(authOptions),
+        createClient(),
+    ]);
 
-    const { data: photos, error } = await supabase
-        .from('session_photos')
-        .select(`
-            *,
-            user:users (
-                id,
-                name,
-                image
-            )
-        `)
-        .eq('session_id', id)
-        .order('created_at', { ascending: false });
+    const [{ data: photos, error }, blockedIds] = await Promise.all([
+        supabase
+            .from('session_photos')
+            .select(`
+                *,
+                user:users (
+                    id,
+                    name,
+                    image
+                )
+            `)
+            .eq('session_id', id)
+            .order('created_at', { ascending: false }),
+        getBlockedUserIds(session?.user?.id),
+    ]);
 
     if (error) {
         console.error('Error fetching session photos:', error);
         return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    return NextResponse.json(photos);
+    const visiblePhotos =
+        blockedIds.size > 0
+            ? (photos || []).filter((p) => !blockedIds.has(p.user_id as string))
+            : photos || [];
+
+    return NextResponse.json(visiblePhotos);
 }
 
 export async function POST(

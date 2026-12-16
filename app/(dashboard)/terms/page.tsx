@@ -26,7 +26,13 @@ export default function TermsAndConditionsPage() {
                     <br></br><br></br>E. As always, message and data rates may apply for any messages sent to you from us and to us from you. You could receive daily text messages, especially leading up to a session. If you have any questions about your text plan or data plan, it is best to contact your wireless provider.
                     <br></br><br></br>F. If you have any questions regarding privacy, please read our <Link href="/privacy" className="text-primary hover:underline font-bold transition-colors">privacy policy</Link>.
                 </p>
-                {/* Additional placeholder terms can go here */}
+                <h2 className="text-xl font-semibold text-text-primary mt-6">4. Community Standards &amp; User-Generated Content</h2>
+                <p className="text-text-secondary">
+                    Sleepy Hollows Studios maintains a strict <strong>zero-tolerance policy</strong> for objectionable content, harassment, hate speech, threats, spam, or abusive behavior in chat messages, comments, photos, or feedback.
+                </p>
+                <p className="text-text-secondary">
+                    Members can flag any objectionable content directly in the app using the <strong>Report</strong> button and can immediately hide all content from an abusive user using <strong>Block User</strong> (manageable anytime in Profile). Studio organizers review all reports within 24 hours and will promptly remove offending content and permanently revoke access for any user who violates these standards.
+                </p>
             </div>
         </div>
     );

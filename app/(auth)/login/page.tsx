@@ -2,6 +2,7 @@
 
 import { signIn } from 'next-auth/react';
 import Image from 'next/image';
+import Link from 'next/link';
 import Button from '@/components/ui/Button';
 import { useTheme } from '@/providers/ThemeProvider';
 import { useEffect, useState } from 'react';
@@ -203,7 +204,15 @@ export default function LoginPage() {
                     </div>
 
                     <p className="text-text-secondary text-xs text-center mt-5">
-                        Sign in with Google, Apple, or Facebook to access the studio calendar and session management.
+                        By signing in, you agree to our{' '}
+                        <Link href="/terms" className="text-primary hover:underline font-medium">
+                            Terms of Use
+                        </Link>{' '}
+                        (zero-tolerance community standards) and{' '}
+                        <Link href="/privacy" className="text-primary hover:underline font-medium">
+                            Privacy Policy
+                        </Link>
+                        .
                     </p>
                 </div>
             </div>

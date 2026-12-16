@@ -1,10 +1,17 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { useChat } from '@/hooks/useChat';
 import MessageBubble from './MessageBubble';
 import Button from '@/components/ui/Button';
 import { notifyUnreadChanged, syncAppBadge, triggerHaptic } from '@/lib/native';
+import { useConfirm } from '@/providers/ConfirmProvider';
+import { useToast } from '@/hooks/useToast';
+
+const ReportContentModal = dynamic(() => import('@/components/moderation/ReportContentModal'), {
+    ssr: false,
+});
 
 interface ChatWindowProps {
     sessionId?: string | null;
@@ -12,9 +19,16 @@ interface ChatWindowProps {
 }
 
 export default function ChatWindow({ sessionId = null, className = '' }: ChatWindowProps) {
-    const { messages, loading, sendMessage, addReaction } = useChat(sessionId);
+    const { messages, loading, sendMessage, addReaction, hideMessagesFromUser } = useChat(sessionId);
+    const { confirm } = useConfirm();
+    const toast = useToast();
     const [newMessage, setNewMessage] = useState('');
     const [isSending, setIsSending] = useState(false);
+    const [reportingMessage, setReportingMessage] = useState<{
+        id: string;
+        user_id: string;
+        userName: string;
+    } | null>(null);
     const messagesEndRef = useRef<HTMLDivElement>(null);
 
     const scrollToBottom = () => {
@@ -32,7 +46,7 @@ export default function ChatWindow({ sessionId = null, className = '' }: ChatWin
                 const res = await fetch('/api/chat/read', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ sessionId })
+                    body: JSON.stringify({ sessionId }),
                 });
                 if (res.ok) {
                     const data = await res.json();
@@ -66,10 +80,35 @@ export default function ChatWindow({ sessionId = null, className = '' }: ChatWin
         }
     };
 
+    const handleBlockUser = async (userId: string, userName: string) => {
+        const confirmed = await confirm({
+            title: `Block ${userName}?`,
+            message: `You will no longer see messages, comments, or photos from ${userName}. Organizers will also be notified. You can unblock users anytime in your Profile.`,
+            confirmLabel: 'Block User',
+            variant: 'danger',
+        });
+        if (!confirmed) return;
+
+        try {
+            const res = await fetch('/api/moderation/block', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ blockedUserId: userId }),
+            });
+            if (res.ok) {
+                hideMessagesFromUser(userId);
+                toast.success(`Blocked ${userName}. Their content is now hidden.`);
+            } else {
+                const data = await res.json().catch(() => ({}));
+                toast.error(data.error || 'Failed to block user.');
+            }
+        } catch {
+            toast.error('An error occurred while blocking user.');
+        }
+    };
+
     return (
         <div className={`flex flex-col h-full bg-surface border border-border rounded-xl overflow-hidden ${className}`}>
-            {/* Header (Optional, maybe for Title) */}
-
             {/* Messages Area */}
             <div className="flex-1 overflow-y-auto p-2 md:p-4 bg-background">
                 {loading ? (
@@ -88,6 +127,14 @@ export default function ChatWindow({ sessionId = null, className = '' }: ChatWin
                                 key={msg.id}
                                 message={msg}
                                 onReact={(emoji) => addReaction(msg.id, emoji)}
+                                onReport={(m) =>
+                                    setReportingMessage({
+                                        id: m.id,
+                                        user_id: m.user_id,
+                                        userName: m.users?.name || 'Unknown User',
+                                    })
+                                }
+                                onBlockUser={handleBlockUser}
                             />
                         ))}
                         <div ref={messagesEndRef} />
@@ -116,6 +163,18 @@ export default function ChatWindow({ sessionId = null, className = '' }: ChatWin
                     </Button>
                 </form>
             </div>
+
+            {reportingMessage && (
+                <ReportContentModal
+                    isOpen={!!reportingMessage}
+                    onClose={() => setReportingMessage(null)}
+                    contentType="chat_message"
+                    contentId={reportingMessage.id}
+                    reportedUserId={reportingMessage.user_id}
+                    reportedUserName={reportingMessage.userName}
+                    onUserBlocked={hideMessagesFromUser}
+                />
+            )}
         </div>
     );
 }

@@ -2,6 +2,7 @@
 
 
 import { useState, useEffect, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import { SessionPhoto } from '@/lib/types';
 import { FaSpinner } from 'react-icons/fa';
@@ -12,6 +13,10 @@ import { createClient } from '@/lib/supabase/client';
 import { useConfirm } from '@/providers/ConfirmProvider';
 import { useToast } from '@/hooks/useToast';
 
+const ReportContentModal = dynamic(() => import('@/components/moderation/ReportContentModal'), {
+    ssr: false,
+});
+
 export default function PhotoGallery({ sessionId, onUpdate }: { sessionId: string; onUpdate?: (count?: number) => void }) {
     const { data: session } = useSession();
     const { confirm } = useConfirm();
@@ -21,6 +26,7 @@ export default function PhotoGallery({ sessionId, onUpdate }: { sessionId: strin
     const [loading, setLoading] = useState(true);
     const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
     const [selectedPhoto, setSelectedPhoto] = useState<SessionPhoto | null>(null);
+    const [reportingPhoto, setReportingPhoto] = useState<SessionPhoto | null>(null);
     const supabase = createClient();
 
     const fetchPhotos = useCallback(async () => {
@@ -177,14 +183,29 @@ export default function PhotoGallery({ sessionId, onUpdate }: { sessionId: strin
                     className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 backdrop-blur-sm p-4"
                     onClick={() => setSelectedPhoto(null)}
                 >
-                    <button
-                        className="absolute top-4 right-4 p-2 text-white/50 hover:text-white"
-                        onClick={() => setSelectedPhoto(null)}
-                    >
-                        <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                        </svg>
-                    </button>
+                    <div className="absolute top-4 right-4 flex items-center gap-2 z-10">
+                        {session?.user?.id && session.user.id !== selectedPhoto.user_id && (
+                            <button
+                                type="button"
+                                className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-red-500/80 text-white text-xs font-medium transition-colors cursor-pointer"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    setReportingPhoto(selectedPhoto);
+                                    setSelectedPhoto(null);
+                                }}
+                            >
+                                🚩 Report / Block
+                            </button>
+                        )}
+                        <button
+                            className="p-2 text-white/50 hover:text-white"
+                            onClick={() => setSelectedPhoto(null)}
+                        >
+                            <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    </div>
                     <div className="relative w-full max-w-5xl h-full max-h-[85vh]">
                         <Image
                             src={getPhotoUrl(selectedPhoto.storage_path)}
@@ -197,6 +218,20 @@ export default function PhotoGallery({ sessionId, onUpdate }: { sessionId: strin
                         />
                     </div>
                 </div>
+            )}
+
+            {reportingPhoto && (
+                <ReportContentModal
+                    isOpen={!!reportingPhoto}
+                    onClose={() => setReportingPhoto(null)}
+                    contentType="photo"
+                    contentId={reportingPhoto.id}
+                    reportedUserId={reportingPhoto.user_id}
+                    reportedUserName={reportingPhoto.user?.name}
+                    onUserBlocked={(blockedId) =>
+                        setPhotos((prev) => prev.filter((p) => p.user_id !== blockedId))
+                    }
+                />
             )}
         </div>
     );

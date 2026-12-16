@@ -39,6 +39,7 @@ export default function ProfilePage() {
     const { data: session, update: updateSession } = useSession();
     const [isDeletingAccount, setIsDeletingAccount] = useState(false);
     const [user, setUser] = useState<User | null>(null);
+    const [blockedUsers, setBlockedUsers] = useState<{ id: string; name: string; blocked_at: string }[]>([]);
     const [allCapabilities, setAllCapabilities] = useState<Capability[]>([]);
     const [loading, setLoading] = useState(true);
     const [isEditing, setIsEditing] = useState(false);
@@ -65,6 +66,7 @@ export default function ProfilePage() {
         if (session) {
             fetchProfile();
             fetchCapabilities();
+            fetchBlockedUsers();
         }
     }, [session]);
 
@@ -103,6 +105,34 @@ export default function ProfilePage() {
             console.error('Error fetching profile:', error);
         } finally {
             setLoading(false);
+        }
+    };
+
+    const fetchBlockedUsers = async () => {
+        try {
+            const response = await fetch('/api/moderation/block');
+            if (response.ok) {
+                const data = await response.json();
+                setBlockedUsers(Array.isArray(data) ? data : []);
+            }
+        } catch (error) {
+            console.error('Error fetching blocked users:', error);
+        }
+    };
+
+    const handleUnblockUser = async (blockedUserId: string, name: string) => {
+        try {
+            const res = await fetch(`/api/moderation/block?blockedUserId=${encodeURIComponent(blockedUserId)}`, {
+                method: 'DELETE',
+            });
+            if (res.ok) {
+                setBlockedUsers((prev) => prev.filter((u) => u.id !== blockedUserId));
+                toast.success(`Unblocked ${name}.`);
+            } else {
+                toast.error('Failed to unblock user.');
+            }
+        } catch {
+            toast.error('An error occurred while unblocking user.');
         }
     };
 
@@ -484,6 +514,36 @@ export default function ProfilePage() {
                                         day: 'numeric'
                                     })}
                                 </p>
+                            </div>
+
+                            <div className="pt-6 border-t border-border">
+                                <h3 className="text-sm font-semibold text-text-primary mb-2">Blocked Users</h3>
+                                {blockedUsers.length === 0 ? (
+                                    <p className="text-xs text-text-secondary">
+                                        You haven&apos;t blocked any users.
+                                    </p>
+                                ) : (
+                                    <div className="space-y-2">
+                                        {blockedUsers.map((bu) => (
+                                            <div
+                                                key={bu.id}
+                                                className="flex items-center justify-between p-2.5 rounded-lg bg-surface-secondary/50 border border-border"
+                                            >
+                                                <span className="text-sm text-text-primary font-medium truncate">
+                                                    {bu.name}
+                                                </span>
+                                                <Button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    onClick={() => handleUnblockUser(bu.id, bu.name)}
+                                                    className="text-xs px-2.5 py-1 h-auto text-primary hover:text-primary-hover"
+                                                >
+                                                    Unblock
+                                                </Button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
 
                             <div className="pt-6 border-t border-border">

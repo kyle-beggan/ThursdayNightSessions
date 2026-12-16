@@ -2,32 +2,41 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabase/admin';
+import { getBlockedUserIds } from '@/lib/moderation';
 // GET /api/recordings/[id]/comments
 export async function GET(
     request: NextRequest,
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
-        const { id } = await params;
+        const [{ id }, session] = await Promise.all([params, getServerSession(authOptions)]);
 
-        const { data, error } = await supabaseAdmin
-            .from('recording_comments')
-            .select(`
-                *,
-                user:users (
-                    name,
-                    image
-                )
-            `)
-            .eq('recording_id', id)
-            .order('created_at', { ascending: true });
+        const [{ data, error }, blockedIds] = await Promise.all([
+            supabaseAdmin
+                .from('recording_comments')
+                .select(`
+                    *,
+                    user:users (
+                        name,
+                        image
+                    )
+                `)
+                .eq('recording_id', id)
+                .order('created_at', { ascending: true }),
+            getBlockedUserIds(session?.user?.id),
+        ]);
 
         if (error) {
             console.error('Error fetching recording comments:', error);
             return NextResponse.json({ error: 'Failed to fetch comments' }, { status: 500 });
         }
 
-        return NextResponse.json(data);
+        const visible =
+            blockedIds.size > 0
+                ? (data || []).filter((c) => !blockedIds.has(c.user_id as string))
+                : data || [];
+
+        return NextResponse.json(visible);
     } catch (error) {
         console.error('Error in GET /api/recordings/[id]/comments:', error);
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

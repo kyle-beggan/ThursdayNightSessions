@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
 
@@ -26,8 +26,13 @@ export interface ChatMessage {
 export const useChat = (sessionId: string | null = null) => {
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [loading, setLoading] = useState(true);
-    // const { data: session } = useSession(); // Session unused in client-side hook for now
+    const blockedUserIdsRef = useRef<Set<string>>(new Set());
     const supabase = createClient();
+
+    const hideMessagesFromUser = useCallback((blockedUserId: string) => {
+        blockedUserIdsRef.current.add(blockedUserId);
+        setMessages((prev) => prev.filter((m) => m.user_id !== blockedUserId));
+    }, []);
 
     // Fetch initial messages
     useEffect(() => {
@@ -101,8 +106,8 @@ export const useChat = (sessionId: string | null = null) => {
                         .single();
 
                     if (data && !error) {
+                        if (blockedUserIdsRef.current.has(data.user_id)) return;
                         setMessages((prev) => {
-                            // Avoid duplicates if we handled it elsewhere (though we aren't doing optimistic UI yet)
                             if (prev.some(m => m.id === data.id)) return prev;
                             return [...prev, data];
                         });
@@ -232,5 +237,5 @@ export const useChat = (sessionId: string | null = null) => {
         }
     };
 
-    return { messages, loading, sendMessage, addReaction };
+    return { messages, loading, sendMessage, addReaction, hideMessagesFromUser };
 };

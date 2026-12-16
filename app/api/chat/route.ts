@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { isPushConfigured, sendPushToUsers } from '@/lib/push';
+import { getBlockedUserIds } from '@/lib/moderation';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 
@@ -48,14 +49,22 @@ export async function GET(request: Request) {
             query = query.is('session_id', null);
         }
 
-        const { data, error } = await query;
+        const [{ data, error }, blockedIds] = await Promise.all([
+            query,
+            getBlockedUserIds(session.user.id),
+        ]);
 
         if (error) {
             console.error('Supabase error fetching messages:', error);
             return NextResponse.json({ error: error.message }, { status: 500 });
         }
 
-        return NextResponse.json(data);
+        const visibleMessages =
+            blockedIds.size > 0
+                ? (data || []).filter((m) => !blockedIds.has(m.user_id as string))
+                : data || [];
+
+        return NextResponse.json(visibleMessages);
     } catch (error) {
         console.error('Error in chat API:', error);
         return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });

@@ -1,12 +1,17 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import { useSession } from 'next-auth/react';
 import Image from 'next/image';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import { useToast } from '@/hooks/useToast';
 import { formatDateTime } from '@/lib/utils';
+
+const ReportContentModal = dynamic(() => import('@/components/moderation/ReportContentModal'), {
+    ssr: false,
+});
 
 interface Comment {
     id: string;
@@ -33,6 +38,7 @@ export default function RecordingCommentsModal({ isOpen, onClose, recording, onC
     const [loading, setLoading] = useState(true);
     const [newMessage, setNewMessage] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [reportingComment, setReportingComment] = useState<Comment | null>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
 
     const fetchComments = useCallback(async () => {
@@ -157,14 +163,26 @@ export default function RecordingCommentsModal({ isOpen, onClose, recording, onC
                                             <span className="text-xs font-bold text-text-primary">{comment.user.name}</span>
                                             <span className="text-[10px] text-text-tertiary">{formatDateTime(comment.created_at)}</span>
                                         </div>
-                                        {(session?.user?.id === comment.user_id || session?.user?.userType === 'admin') && (
-                                            <button
-                                                onClick={() => handleDeleteComment(comment.id)}
-                                                className="opacity-0 group-hover:opacity-100 transition-opacity text-[10px] text-red-400 hover:text-red-500"
-                                            >
-                                                Delete
-                                            </button>
-                                        )}
+                                        <div className="flex items-center gap-2">
+                                            {session?.user?.id && session.user.id !== comment.user_id && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setReportingComment(comment)}
+                                                    className="text-[10px] text-text-secondary hover:text-red-400 transition-colors cursor-pointer"
+                                                    title="Report or block user"
+                                                >
+                                                    Report
+                                                </button>
+                                            )}
+                                            {(session?.user?.id === comment.user_id || session?.user?.userType === 'admin') && (
+                                                <button
+                                                    onClick={() => handleDeleteComment(comment.id)}
+                                                    className="opacity-0 group-hover:opacity-100 transition-opacity text-[10px] text-red-400 hover:text-red-500"
+                                                >
+                                                    Delete
+                                                </button>
+                                            )}
+                                        </div>
                                     </div>
                                     <div className="bg-surface-secondary/50 rounded-lg p-3 text-sm text-text-primary break-words leading-relaxed">
                                         {comment.message}
@@ -204,6 +222,19 @@ export default function RecordingCommentsModal({ isOpen, onClose, recording, onC
                     </p>
                 </div>
             </div>
+            {reportingComment && (
+                <ReportContentModal
+                    isOpen={!!reportingComment}
+                    onClose={() => setReportingComment(null)}
+                    contentType="recording_comment"
+                    contentId={reportingComment.id}
+                    reportedUserId={reportingComment.user_id}
+                    reportedUserName={reportingComment.user.name}
+                    onUserBlocked={(blockedId) =>
+                        setComments((prev) => prev.filter((c) => c.user_id !== blockedId))
+                    }
+                />
+            )}
         </Modal>
     );
 }

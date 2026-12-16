@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabase/admin';
+import { getBlockedUserIds } from '@/lib/moderation';
 
 export async function POST(request: NextRequest) {
     try {
@@ -48,15 +49,18 @@ export async function GET() {
 
         const userId = session.user.id;
 
-        const { data: feedbackData, error: feedbackError } = await supabaseAdmin
-            .from('feedback')
-            .select(`
-                *,
-                user:users(name),
-                votes:feedback_votes(user_id, vote_type),
-                replies:feedback_replies(*, user:users(name, image))
-            `)
-            .order('created_at', { ascending: false });
+        const [{ data: feedbackData, error: feedbackError }, blockedIds] = await Promise.all([
+            supabaseAdmin
+                .from('feedback')
+                .select(`
+                    *,
+                    user:users(name),
+                    votes:feedback_votes(user_id, vote_type),
+                    replies:feedback_replies(*, user:users(name, image))
+                `)
+                .order('created_at', { ascending: false }),
+            getBlockedUserIds(userId),
+        ]);
 
         if (feedbackError) {
             console.error('Error fetching feedback:', feedbackError);
@@ -70,12 +74,14 @@ export async function GET() {
 
         interface FeedbackReply {
             id: string;
+            user_id?: string;
             created_at: string;
             user: { name: string; image: string | null } | null;
         }
 
         interface FeedbackItemRaw {
             id: string;
+            user_id?: string;
             category: string;
             message: string;
             status: string;
@@ -85,29 +91,33 @@ export async function GET() {
             replies: FeedbackReply[];
         }
 
-        const enrichedFeedback = (feedbackData as unknown as FeedbackItemRaw[]).map((item) => {
-            let upvotes = 0;
-            let downvotes = 0;
-            let userVote: 'up' | 'down' | null = null;
+        const enrichedFeedback = (feedbackData as unknown as FeedbackItemRaw[])
+            .filter((item) => !item.user_id || !blockedIds.has(item.user_id))
+            .map((item) => {
+                let upvotes = 0;
+                let downvotes = 0;
+                let userVote: 'up' | 'down' | null = null;
 
-            for (const v of item.votes || []) {
-                if (v.vote_type === 'up') upvotes++;
-                else if (v.vote_type === 'down') downvotes++;
-                if (v.user_id === userId) userVote = v.vote_type;
-            }
+                for (const v of item.votes || []) {
+                    if (v.vote_type === 'up') upvotes++;
+                    else if (v.vote_type === 'down') downvotes++;
+                    if (v.user_id === userId) userVote = v.vote_type;
+                }
 
-            return {
-                ...item,
-                upvotes,
-                downvotes,
-                user_vote: userVote,
-                user_name: item.user?.name || 'Unknown User',
-                replies:
-                    item.replies?.sort(
-                        (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-                    ) || [],
-            };
-        });
+                return {
+                    ...item,
+                    upvotes,
+                    downvotes,
+                    user_vote: userVote,
+                    user_name: item.user?.name || 'Unknown User',
+                    replies:
+                        item.replies
+                            ?.filter((r) => !r.user_id || !blockedIds.has(r.user_id))
+                            .sort(
+                                (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+                            ) || [],
+                };
+            });
 
         return NextResponse.json(enrichedFeedback);
     } catch (error) {
