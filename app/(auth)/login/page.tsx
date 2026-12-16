@@ -13,10 +13,36 @@ export default function LoginPage() {
     const toast = useToast();
     const [mounted, setMounted] = useState(false);
     const [signingInProvider, setSigningInProvider] = useState<string | null>(null);
+    const [showEmailLogin, setShowEmailLogin] = useState(false);
+    const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
 
     useEffect(() => {
         setMounted(true);
     }, []);
+
+    const handleEmailSignIn = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!email.trim() || !password) return;
+        setSigningInProvider('email');
+        try {
+            const result = await signIn('reviewer-login', {
+                email: email.trim(),
+                password,
+                callbackUrl: '/dashboard',
+                redirect: false,
+            });
+            if (result?.error) {
+                toast.error('Invalid email or password.');
+            } else if (result?.url) {
+                window.location.href = result.url;
+            }
+        } catch {
+            toast.error('Sign-in failed. Please try again.');
+        } finally {
+            setSigningInProvider(null);
+        }
+    };
 
     const handleSocialSignIn = async (provider: 'google' | 'apple' | 'facebook') => {
         setSigningInProvider(provider);
@@ -126,7 +152,57 @@ export default function LoginPage() {
                         </Button>
                     </div>
 
-                    <p className="text-text-secondary text-xs text-center mt-6">
+                    <div className="mt-5 pt-4 border-t border-border/60">
+                        {!showEmailLogin ? (
+                            <button
+                                type="button"
+                                onClick={() => setShowEmailLogin(true)}
+                                className="w-full text-center text-xs text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
+                            >
+                                Sign in with Email
+                            </button>
+                        ) : (
+                            <form onSubmit={handleEmailSignIn} className="space-y-3">
+                                <input
+                                    type="email"
+                                    value={email}
+                                    onChange={(e) => setEmail(e.target.value)}
+                                    placeholder="Email address"
+                                    autoComplete="email"
+                                    required
+                                    className="w-full px-3 py-2 bg-background border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary"
+                                />
+                                <input
+                                    type="password"
+                                    value={password}
+                                    onChange={(e) => setPassword(e.target.value)}
+                                    placeholder="Password"
+                                    autoComplete="current-password"
+                                    required
+                                    className="w-full px-3 py-2 bg-background border border-border rounded-lg text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary"
+                                />
+                                <div className="flex gap-2">
+                                    <Button
+                                        type="submit"
+                                        variant="primary"
+                                        disabled={signingInProvider !== null}
+                                        className="flex-1"
+                                    >
+                                        {signingInProvider === 'email' ? 'Signing in...' : 'Sign In'}
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        onClick={() => setShowEmailLogin(false)}
+                                    >
+                                        Cancel
+                                    </Button>
+                                </div>
+                            </form>
+                        )}
+                    </div>
+
+                    <p className="text-text-secondary text-xs text-center mt-5">
                         Sign in with Google, Apple, or Facebook to access the studio calendar and session management.
                     </p>
                 </div>

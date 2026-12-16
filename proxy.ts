@@ -74,8 +74,8 @@ export async function proxy(req: NextRequest) {
 export const config = {
     matcher: [
         /*
-         * Match all request paths except static assets and NextAuth routes
+         * Match all request paths except static assets, PWA manifest, well-known, and NextAuth routes
          */
-        '/((?!api/auth|_next/static|_next/image|favicon\\.ico|logo\\.png|icons/|images/).*)',
+        '/((?!api/auth|_next/static|_next/image|favicon\\.ico|logo\\.png|manifest\\.webmanifest|\\.well-known/|icons/|images/).*)',
     ],
 };

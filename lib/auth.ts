@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import type { NextAuthOptions } from 'next-auth';
 import GoogleProvider from 'next-auth/providers/google';
 import FacebookProvider from 'next-auth/providers/facebook';
@@ -11,8 +12,10 @@ async function ensureSupabaseUser(params: {
     name?: string | null;
     image?: string | null;
     preserveExistingName?: boolean;
+    autoApprove?: boolean;
+    defaultPhone?: string;
 }): Promise<string | null> {
-    const { email, name, image, preserveExistingName } = params;
+    const { email, name, image, preserveExistingName, autoApprove, defaultPhone } = params;
     const {
         data: { users },
     } = await supabaseAdmin.auth.admin.listUsers();
@@ -41,9 +44,9 @@ async function ensureSupabaseUser(params: {
             id: supabaseUserId,
             email,
             name: name || email.split('@')[0],
-            phone: '',
+            phone: defaultPhone || '',
             user_type: 'user',
-            status: 'pending',
+            status: autoApprove ? 'approved' : 'pending',
         });
 
         if (insertError) {
@@ -64,9 +67,9 @@ async function ensureSupabaseUser(params: {
                 id: supabaseUserId,
                 email,
                 name: name || email.split('@')[0],
-                phone: '',
+                phone: defaultPhone || '',
                 user_type: 'user',
-                status: 'pending',
+                status: autoApprove ? 'approved' : 'pending',
             });
 
             if (insertError) {
@@ -79,6 +82,10 @@ async function ensureSupabaseUser(params: {
             };
             if (name && (!preserveExistingName || !publicUser.name || publicUser.name === 'Unknown')) {
                 updates.name = name;
+            }
+            if (autoApprove) {
+                updates.status = 'approved';
+                if (defaultPhone) updates.phone = defaultPhone;
             }
             await supabaseAdmin.from('users').update(updates).eq('id', supabaseUserId);
         }
@@ -147,11 +154,60 @@ export const authOptions: NextAuthOptions = {
                 }
             },
         }),
+        CredentialsProvider({
+            id: 'reviewer-login',
+            name: 'Email Sign-In',
+            credentials: {
+                email: { label: 'Email', type: 'email' },
+                password: { label: 'Password', type: 'password' },
+            },
+            async authorize(credentials) {
+                const reviewEmail = process.env.APP_REVIEW_EMAIL?.trim().toLowerCase();
+                const reviewPassword = process.env.APP_REVIEW_PASSWORD;
+                if (!reviewEmail || !reviewPassword) return null;
+
+                const inputEmail = credentials?.email?.trim().toLowerCase() || '';
+                const inputPassword = credentials?.password || '';
+                if (!inputEmail || !inputPassword) return null;
+
+                const emailBuf = Buffer.from(inputEmail);
+                const expectedEmailBuf = Buffer.from(reviewEmail);
+                const passBuf = Buffer.from(inputPassword);
+                const expectedPassBuf = Buffer.from(reviewPassword);
+
+                const emailMatches =
+                    emailBuf.length === expectedEmailBuf.length &&
+                    crypto.timingSafeEqual(emailBuf, expectedEmailBuf);
+                const passMatches =
+                    passBuf.length === expectedPassBuf.length &&
+                    crypto.timingSafeEqual(passBuf, expectedPassBuf);
+
+                if (!emailMatches || !passMatches) return null;
+
+                const supabaseUserId = await ensureSupabaseUser({
+                    email: reviewEmail,
+                    name: 'Demo Musician',
+                    autoApprove: true,
+                    defaultPhone: '555-010-0199',
+                });
+
+                if (!supabaseUserId) return null;
+
+                return {
+                    id: supabaseUserId,
+                    email: reviewEmail,
+                    name: 'Demo Musician',
+                    userType: 'user',
+                    status: 'approved',
+                    phone: '555-010-0199',
+                };
+            },
+        }),
     ],
     callbacks: {
         async signIn({ user, account }) {
-            // Native social login already provisioned and resolved the Supabase UUID in authorize()
-            if (account?.provider === 'native-social') {
+            // Native social login & reviewer login already provisioned the Supabase UUID in authorize()
+            if (account?.provider === 'native-social' || account?.provider === 'reviewer-login') {
                 return Boolean(user.id);
             }
 

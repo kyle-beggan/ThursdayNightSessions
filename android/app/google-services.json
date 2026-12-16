@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "983527034467",
+    "project_id": "thursday-night-sessions-828eb",
+    "storage_bucket": "thursday-night-sessions-828eb.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:983527034467:android:0b7439a632748dd4a5f256",
+        "android_client_info": {
+          "package_name": "com.sleepyhollows.tns"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCdHxCnUiBHexM0XxIkhYHOgF-qZNJnuro"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
