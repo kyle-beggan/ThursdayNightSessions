@@ -8,6 +8,7 @@ import { useToast } from '@/hooks/useToast';
 import { useConfirm } from '@/providers/ConfirmProvider';
 import { FaChevronDown } from 'react-icons/fa';
 import { format } from 'date-fns';
+import { consumePendingSession, OPEN_SESSION_EVENT } from '@/lib/native';
 
 const SessionModal = dynamic(() => import('../calendar/SessionModal'), { ssr: false });
 const DeleteSessionModal = dynamic(() => import('../admin/DeleteSessionModal'), { ssr: false });
@@ -124,22 +125,47 @@ export default function MonthlySessionsView({ sessions, onRefresh }: MonthlySess
     }, [sessions]);
 
     // Open session modal automatically when deep-linked via push notification (?session=<id>&tab=chat)
+    // Works for cold starts (URL / sessionStorage) AND when already mounted on /dashboard (custom event).
     useEffect(() => {
         if (typeof window === 'undefined' || sessions.length === 0) return;
-        const params = new URLSearchParams(window.location.search);
-        const deepLinkedId = params.get('session');
-        const requestedTab = params.get('tab') === 'chat' ? 'chat' : 'details';
-        if (deepLinkedId) {
-            const match = sessions.find((s) => s.id === deepLinkedId);
+
+        const openById = (targetId: string, tab: 'details' | 'chat') => {
+            const match = sessions.find((s) => s.id === targetId);
             if (match) {
                 setSelectedSession(match);
-                setSelectedSessionTab(requestedTab);
-                params.delete('session');
-                params.delete('tab');
-                const cleanUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
-                window.history.replaceState({}, '', cleanUrl);
+                setSelectedSessionTab(tab);
+                return true;
+            }
+            return false;
+        };
+
+        const params = new URLSearchParams(window.location.search);
+        const queryId = params.get('session');
+        const queryTab: 'details' | 'chat' = params.get('tab') === 'chat' ? 'chat' : 'details';
+
+        if (queryId && openById(queryId, queryTab)) {
+            consumePendingSession();
+            params.delete('session');
+            params.delete('tab');
+            const cleanUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
+            window.history.replaceState({}, '', cleanUrl);
+        } else {
+            const pending = consumePendingSession();
+            if (pending) {
+                openById(pending.sessionId, pending.tab);
             }
         }
+
+        const handleOpenSession = (e: Event) => {
+            const detail = (e as CustomEvent<{ sessionId?: string; tab?: 'details' | 'chat' }>).detail;
+            if (detail?.sessionId) {
+                consumePendingSession();
+                openById(detail.sessionId, detail.tab || 'chat');
+            }
+        };
+
+        window.addEventListener(OPEN_SESSION_EVENT, handleOpenSession);
+        return () => window.removeEventListener(OPEN_SESSION_EVENT, handleOpenSession);
     }, [sessions]);
 
     // Update selected session when sessions list changes (e.g. after refresh)

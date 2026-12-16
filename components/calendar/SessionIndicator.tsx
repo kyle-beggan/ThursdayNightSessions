@@ -136,11 +136,21 @@ const SessionIndicator = memo(function SessionIndicator({ session, onClick, clas
                     onClick={onClick}
                     className={`w-full h-full text-left p-3 border rounded-lg transition-all duration-200 flex flex-col group ${statusClasses}`}
                 >
-                    <div className="flex items-center justify-between mb-2">
-                        <div className="text-xl font-bold text-text-primary">
-                            {format(new Date(session.date + 'T00:00:00'), 'MMMM d')} <span className="text-sm font-normal text-text-secondary">({format(new Date(session.date + 'T00:00:00'), 'EEE')})</span>
+                    <div className="flex items-center justify-between mb-2 gap-2">
+                        <div className="text-xl font-bold text-text-primary flex items-center gap-2 min-w-0">
+                            <span className="truncate">
+                                {format(new Date(session.date + 'T00:00:00'), 'MMMM d')} <span className="text-sm font-normal text-text-secondary">({format(new Date(session.date + 'T00:00:00'), 'EEE')})</span>
+                            </span>
+                            {(session.newMessageCount || 0) > 0 && (
+                                <span
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-primary text-white text-[10px] font-bold shrink-0"
+                                    title={`${session.newMessageCount} unread chat message${session.newMessageCount === 1 ? '' : 's'}`}
+                                >
+                                    💬 {session.newMessageCount! > 9 ? '9+' : session.newMessageCount}
+                                </span>
+                            )}
                         </div>
-                        <div className="text-lg font-bold text-primary">
+                        <div className="text-lg font-bold text-primary shrink-0">
                             {format(new Date(`2000-01-01T${session.start_time}`), 'h:mm a')}
                         </div>
                     </div>

@@ -4,6 +4,37 @@ import { Capacitor } from '@capacitor/core';
 
 const PUSH_TOKEN_STORAGE_KEY = 'tns_native_push_token';
 export const UNREAD_CHANGED_EVENT = 'tns:unread-changed';
+export const OPEN_SESSION_EVENT = 'tns:open-session';
+export const PENDING_SESSION_STORAGE_KEY = 'tns_pending_open_session';
+
+export function dispatchOpenSession(sessionId: string, tab: 'details' | 'chat' = 'chat') {
+    if (typeof window === 'undefined') return;
+    try {
+        sessionStorage.setItem(PENDING_SESSION_STORAGE_KEY, JSON.stringify({ sessionId, tab }));
+    } catch {
+        // Ignore storage errors
+    }
+    window.dispatchEvent(new CustomEvent(OPEN_SESSION_EVENT, { detail: { sessionId, tab } }));
+}
+
+export function consumePendingSession(): { sessionId: string; tab: 'details' | 'chat' } | null {
+    if (typeof window === 'undefined') return null;
+    try {
+        const raw = sessionStorage.getItem(PENDING_SESSION_STORAGE_KEY);
+        if (!raw) return null;
+        sessionStorage.removeItem(PENDING_SESSION_STORAGE_KEY);
+        const parsed = JSON.parse(raw) as { sessionId?: string; tab?: string };
+        if (parsed?.sessionId) {
+            return {
+                sessionId: parsed.sessionId,
+                tab: parsed.tab === 'chat' ? 'chat' : 'details',
+            };
+        }
+    } catch {
+        // Ignore
+    }
+    return null;
+}
 
 export function isNativeApp(): boolean {
     return typeof window !== 'undefined' && Capacitor.isNativePlatform();
@@ -98,9 +129,40 @@ export async function triggerHaptic(type: 'light' | 'medium' | 'success' = 'ligh
     }
 }
 
+export async function attachNotificationTapListener(
+    onNotificationTap: (payload: { url: string; sessionId?: string; type?: string }) => void
+): Promise<() => void> {
+    if (!isNativeApp()) return () => {};
+    try {
+        const { PushNotifications } = await import('@capacitor/push-notifications');
+        const tapListener = await PushNotifications.addListener(
+            'pushNotificationActionPerformed',
+            (action) => {
+                const data = (action.notification.data || {}) as Record<string, string | undefined>;
+                const sessionId = data.sessionId || undefined;
+                const type = data.type || undefined;
+                const targetUrl =
+                    data.url ||
+                    (sessionId ? `/dashboard?session=${sessionId}&tab=chat` : type === 'chat' ? '/chat' : '/dashboard');
+                onNotificationTap({ url: targetUrl, sessionId, type });
+            }
+        );
+        return () => {
+            void tapListener.remove();
+        };
+    } catch {
+        return () => {};
+    }
+}
+
 export async function registerNativePush(handlers: {
-    onForegroundNotification?: (data: { title?: string; body?: string; url?: string; badge?: number }) => void;
-    onNotificationTap?: (url: string) => void;
+    onForegroundNotification?: (data: {
+        title?: string;
+        subtitle?: string;
+        body?: string;
+        url?: string;
+        badge?: number;
+    }) => void;
 }): Promise<() => void> {
     if (!isNativeApp()) return () => {};
 
@@ -153,28 +215,20 @@ export async function registerNativePush(handlers: {
         const recvListener = await PushNotifications.addListener(
             'pushNotificationReceived',
             (notification) => {
-                const badgeNum = notification.data?.badge ? Number(notification.data.badge) : undefined;
+                const data = (notification.data || {}) as Record<string, string | undefined>;
+                const badgeNum = data.badge ? Number(data.badge) : undefined;
                 if (badgeNum !== undefined && !Number.isNaN(badgeNum)) {
                     void syncAppBadge(badgeNum);
                 }
                 notifyUnreadChanged(badgeNum);
                 void triggerHaptic('light');
                 handlers.onForegroundNotification?.({
-                    title: notification.title,
+                    title: data.title || notification.title,
+                    subtitle: data.subtitle,
                     body: notification.body,
-                    url: notification.data?.url,
+                    url: data.url,
                     badge: badgeNum,
                 });
-            }
-        );
-
-        const tapListener = await PushNotifications.addListener(
-            'pushNotificationActionPerformed',
-            (action) => {
-                const targetUrl = action.notification.data?.url;
-                if (targetUrl && typeof targetUrl === 'string') {
-                    handlers.onNotificationTap?.(targetUrl);
-                }
             }
         );
 
@@ -184,7 +238,6 @@ export async function registerNativePush(handlers: {
             void regListener.remove();
             void errListener.remove();
             void recvListener.remove();
-            void tapListener.remove();
         };
     } catch (err) {
         console.warn('[Native] Push notifications unavailable:', err);

@@ -109,7 +109,7 @@ export async function GET() {
                 ? (() => {
                     let msgQuery = supabaseAdmin
                         .from('chat_messages')
-                        .select('session_id, created_at')
+                        .select('session_id, user_id, created_at')
                         .in('session_id', sessionIds);
                     if (minThresholdMs > 0 && Number.isFinite(minThresholdMs)) {
                         msgQuery = msgQuery.gt('created_at', new Date(minThresholdMs).toISOString());
@@ -137,7 +137,8 @@ export async function GET() {
 
         const newMessageCounts: Record<string, number> = {};
         if (messagesResult.data) {
-            for (const msg of messagesResult.data as { session_id: string; created_at: string }[]) {
+            for (const msg of messagesResult.data as { session_id: string; user_id: string; created_at: string }[]) {
+                if (userId && msg.user_id === userId) continue;
                 const threshold = sessionThresholdMs[msg.session_id] ?? lastSignInMs;
                 if (new Date(msg.created_at).getTime() > threshold) {
                     newMessageCounts[msg.session_id] = (newMessageCounts[msg.session_id] || 0) + 1;

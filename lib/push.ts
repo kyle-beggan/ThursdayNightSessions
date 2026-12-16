@@ -146,6 +146,7 @@ export async function getUsersUnreadSummaries(
 
 export interface PushPayload {
     title: string;
+    subtitle?: string;
     body: string;
     url?: string;
     type?: 'chat' | 'session_chat' | 'reminder' | 'broadcast' | 'cancellation';
@@ -190,16 +191,21 @@ export async function sendPushToUsers(
 
     const messages = tokenRows.map((row) => {
         const badgeCount = Math.max(1, unreadSummaries[row.user_id]?.totalCount || 1);
+        const androidTitle = payload.subtitle
+            ? `${payload.title} — ${payload.subtitle}`
+            : payload.title;
         return {
             token: row.token as string,
             notification: {
-                title: payload.title,
+                title: androidTitle,
                 body: payload.body,
             },
             data: {
                 url: payload.url || '/dashboard',
                 type: payload.type || 'chat',
                 sessionId: payload.sessionId || '',
+                title: payload.title,
+                subtitle: payload.subtitle || '',
                 badge: String(badgeCount),
             },
             apns: {
@@ -208,6 +214,11 @@ export async function sendPushToUsers(
                 },
                 payload: {
                     aps: {
+                        alert: {
+                            title: payload.title,
+                            ...(payload.subtitle ? { subtitle: payload.subtitle } : {}),
+                            body: payload.body,
+                        },
                         badge: badgeCount,
                         sound: 'default',
                         'mutable-content': 1,
@@ -217,6 +228,7 @@ export async function sendPushToUsers(
             android: {
                 priority: 'high' as const,
                 notification: {
+                    title: androidTitle,
                     channelId: 'tns_messages',
                     sound: 'default',
                     notificationCount: badgeCount,

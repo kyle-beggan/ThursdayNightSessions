@@ -120,7 +120,7 @@ export async function POST(request: NextRequest) {
             void (async () => {
                 try {
                     let recipientIds: string[] = [];
-                    let notificationTitle = `${senderName} • Band Chat`;
+                    let notificationTitle = 'Global Chat';
 
                     if (sessionId) {
                         const [
@@ -152,9 +152,9 @@ export async function POST(request: NextRequest) {
                             const formattedDate = new Date(
                                 `${sessionMeta.date}T00:00:00`
                             ).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-                            notificationTitle = `${senderName} • ${formattedDate} Session`;
+                            notificationTitle = `Session Chat • ${formattedDate}`;
                         } else {
-                            notificationTitle = `${senderName} • Session Chat`;
+                            notificationTitle = 'Session Chat';
                         }
 
                         if (sessionMeta?.is_public === false) {
@@ -188,6 +188,7 @@ export async function POST(request: NextRequest) {
                     if (recipientIds.length > 0) {
                         await sendPushToUsers(recipientIds, {
                             title: notificationTitle,
+                            subtitle: senderName,
                             body: preview,
                             url: sessionId ? `/dashboard?session=${sessionId}&tab=chat` : '/chat',
                             type: sessionId ? 'session_chat' : 'chat',

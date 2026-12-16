@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import { useTheme } from '@/providers/ThemeProvider';
 import { useToast } from '@/hooks/useToast';
 import {
+    attachNotificationTapListener,
+    dispatchOpenSession,
     hideNativeSplashScreen,
     isNativeApp,
     registerNativePush,
@@ -30,6 +32,68 @@ export default function NativeBridge() {
     useEffect(() => {
         void syncNativeStatusBar(theme);
     }, [theme]);
+
+    const handleDeepLink = useCallback(
+        (rawUrl: string, explicitSessionId?: string, type?: string) => {
+            try {
+                const parsed = new URL(rawUrl, window.location.origin);
+                const sessionId = explicitSessionId || parsed.searchParams.get('session') || undefined;
+                const tabParam = parsed.searchParams.get('tab');
+                const tab: 'details' | 'chat' =
+                    tabParam === 'chat' || type === 'session_chat' ? 'chat' : 'details';
+
+                if (sessionId) {
+                    dispatchOpenSession(sessionId, tab);
+                    router.push(`/dashboard?session=${encodeURIComponent(sessionId)}&tab=${tab}`);
+                    return;
+                }
+
+                const dest = `${parsed.pathname}${parsed.search}`;
+                router.push(dest || '/dashboard');
+            } catch {
+                router.push(rawUrl || '/dashboard');
+            }
+        },
+        [router]
+    );
+
+    // Attach notification tap & deep-link listeners IMMEDIATELY on mount (before session resolves)
+    // so cold-start taps from a killed app state are never dropped.
+    useEffect(() => {
+        if (!isNativeApp()) return;
+
+        let cleanupTap: (() => void) | undefined;
+        let removeUrlListener: (() => void) | undefined;
+        let cancelled = false;
+
+        void (async () => {
+            cleanupTap = await attachNotificationTapListener(({ url, sessionId, type }) => {
+                handleDeepLink(url, sessionId, type);
+            });
+
+            try {
+                const { App } = await import('@capacitor/app');
+                const urlListener = await App.addListener('appUrlOpen', ({ url }) => {
+                    handleDeepLink(url);
+                });
+                if (cancelled) {
+                    void urlListener.remove();
+                } else {
+                    removeUrlListener = () => {
+                        void urlListener.remove();
+                    };
+                }
+            } catch {
+                // Ignore
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+            cleanupTap?.();
+            removeUrlListener?.();
+        };
+    }, [handleDeepLink]);
 
     const refreshBadge = useCallback(async () => {
         if (!userId) {
@@ -66,22 +130,20 @@ export default function NativeBridge() {
         return () => window.removeEventListener(UNREAD_CHANGED_EVENT, handleUnreadEvent);
     }, [status, refreshBadge]);
 
-    // Register native push notifications, deep links, and foreground resume badge refresh
+    // Register native push token and foreground resume badge refresh when authenticated
     useEffect(() => {
         if (!userId || !isNativeApp()) return;
 
         let cleanupPush: (() => void) | undefined;
-        let removeAppListeners: (() => void) | undefined;
+        let removeStateListener: (() => void) | undefined;
         let cancelled = false;
 
         void (async () => {
             cleanupPush = await registerNativePush({
-                onForegroundNotification: ({ title, body }) => {
-                    const text = title && body ? `${title}: ${body}` : title || body || 'New notification';
+                onForegroundNotification: ({ title, subtitle, body }) => {
+                    const header = [title, subtitle].filter(Boolean).join(' • ');
+                    const text = header && body ? `${header}: ${body}` : header || body || 'New notification';
                     toast.info(text);
-                },
-                onNotificationTap: (url) => {
-                    router.push(url);
                 },
             });
 
@@ -92,24 +154,12 @@ export default function NativeBridge() {
                         void refreshBadge();
                     }
                 });
-                const urlListener = await App.addListener('appUrlOpen', ({ url }) => {
-                    try {
-                        const parsed = new URL(url);
-                        if (parsed.pathname) {
-                            router.push(`${parsed.pathname}${parsed.search}`);
-                        }
-                    } catch {
-                        // Ignore malformed deep links
-                    }
-                });
 
                 if (cancelled) {
                     void stateListener.remove();
-                    void urlListener.remove();
                 } else {
-                    removeAppListeners = () => {
+                    removeStateListener = () => {
                         void stateListener.remove();
-                        void urlListener.remove();
                     };
                 }
             } catch {
@@ -120,9 +170,9 @@ export default function NativeBridge() {
         return () => {
             cancelled = true;
             cleanupPush?.();
-            removeAppListeners?.();
+            removeStateListener?.();
         };
-    }, [userId, refreshBadge, router, toast]);
+    }, [userId, refreshBadge, toast]);
 
     return null;
 }

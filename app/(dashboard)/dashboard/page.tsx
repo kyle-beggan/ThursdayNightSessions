@@ -7,6 +7,7 @@ import MonthlySessionsView from '@/components/sessions/MonthlySessionsView';
 import { SessionWithDetails } from '@/lib/types';
 import Button from '@/components/ui/Button';
 import { useToast } from '@/hooks/useToast';
+import { UNREAD_CHANGED_EVENT } from '@/lib/native';
 
 const CreateSessionModal = dynamic(() => import('@/components/admin/CreateSessionModal'), { ssr: false });
 const BroadcastSMSModal = dynamic(() => import('@/components/admin/BroadcastSMSModal'), { ssr: false });
@@ -66,6 +67,11 @@ export default function DashboardPage() {
 
     useEffect(() => {
         fetchSessions();
+        const handleUnreadChanged = () => {
+            void fetchSessions();
+        };
+        window.addEventListener(UNREAD_CHANGED_EVENT, handleUnreadChanged);
+        return () => window.removeEventListener(UNREAD_CHANGED_EVENT, handleUnreadChanged);
     }, [fetchSessions]);
 
     if (isLoading) {
