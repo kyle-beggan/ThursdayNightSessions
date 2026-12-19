@@ -319,9 +319,7 @@ export async function nativeSocialLogin(
     if (provider === 'google') {
         const res = await SocialLogin.login({
             provider: 'google',
-            options: {
-                scopes: ['email', 'profile'],
-            },
+            options: platform === 'ios' ? { scopes: ['email', 'profile'] } : {},
         });
         const result = res.result as { idToken?: string | null; profile?: { name?: string | null } };
         if (!result?.idToken) {
