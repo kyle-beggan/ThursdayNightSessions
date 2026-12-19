@@ -8,6 +8,7 @@ import { useTheme } from '@/providers/ThemeProvider';
 import { useEffect, useState } from 'react';
 import { isNativeApp, nativeSocialLogin } from '@/lib/native';
 import { useToast } from '@/hooks/useToast';
+import AppStoreBadge from '@/components/ui/AppStoreBadge';
 
 export default function LoginPage() {
     const { theme } = useTheme();
@@ -214,6 +215,10 @@ export default function LoginPage() {
                         </Link>
                         .
                     </p>
+                </div>
+
+                <div className="mt-5 flex justify-center">
+                    <AppStoreBadge />
                 </div>
             </div>
         </div>

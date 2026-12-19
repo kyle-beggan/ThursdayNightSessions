@@ -21,6 +21,9 @@ export const metadata: Metadata = {
     title: "Sleepy Hollows",
     statusBarStyle: "black-translucent",
   },
+  itunes: {
+    appId: "6847908204",
+  },
 };
 
 export const viewport: Viewport = {

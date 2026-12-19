@@ -7,7 +7,8 @@ import { Menu, Transition } from '@headlessui/react';
 import { Fragment, useState, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { useTheme } from '@/providers/ThemeProvider';
-import { unregisterNativePush } from '@/lib/native';
+import { isNativeApp, unregisterNativePush } from '@/lib/native';
+import { APP_STORE_URL, AppleLogoIcon } from '@/components/ui/AppStoreBadge';
 
 const CreateSessionModal = dynamic(() => import('@/components/admin/CreateSessionModal'), { ssr: false });
 
@@ -25,9 +26,13 @@ export default function Header() {
     const onOpenCreateSession = () => setIsCreateModalOpen(true);
 
     const [mounted, setMounted] = useState(false);
+    const [showAppStoreLink, setShowAppStoreLink] = useState(false);
     useEffect(() => {
         // eslint-disable-next-line react-hooks/set-state-in-effect
         setMounted(true);
+        if (!isNativeApp()) {
+            setShowAppStoreLink(true);
+        }
     }, []);
 
     return (
@@ -139,6 +144,22 @@ export default function Header() {
                                                         </Link>
                                                     )}
                                                 </Menu.Item>
+                                                {showAppStoreLink && (
+                                                    <Menu.Item>
+                                                        {({ active }) => (
+                                                            <a
+                                                                href={APP_STORE_URL}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className={`${active ? 'bg-surface-hover' : ''
+                                                                    } flex items-center gap-2 px-4 py-2 text-sm text-text-primary transition-colors`}
+                                                            >
+                                                                <AppleLogoIcon className="w-4 h-4 shrink-0" />
+                                                                <span>Get iOS App</span>
+                                                            </a>
+                                                        )}
+                                                    </Menu.Item>
+                                                )}
                                             </div>
                                             <div className="py-1">
                                                 <Menu.Item>

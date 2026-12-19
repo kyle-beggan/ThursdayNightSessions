@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
-import { UNREAD_CHANGED_EVENT } from '@/lib/native';
+import { isNativeApp, UNREAD_CHANGED_EVENT } from '@/lib/native';
+import AppStoreBadge from '@/components/ui/AppStoreBadge';
 
 interface NavItem {
     name: string;
@@ -29,6 +30,14 @@ export default function Sidebar() {
     const [isCollapsed, setIsCollapsed] = useState(false);
     const { data: session } = useSession();
     const [unreadChatCount, setUnreadChatCount] = useState(0);
+    const [showAppStoreBadge, setShowAppStoreBadge] = useState(false);
+
+    useEffect(() => {
+        if (!isNativeApp()) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect
+            setShowAppStoreBadge(true);
+        }
+    }, []);
 
     // Initial responsive state
     useEffect(() => {
@@ -80,7 +89,7 @@ export default function Sidebar() {
 
     return (
         <aside
-            className={`hidden md:block sticky left-0 top-[73px] h-[calc(100vh-73px)] bg-surface/50 backdrop-blur-lg border-r border-border transition-all duration-300 flex-shrink-0 ${isCollapsed ? 'w-16' : 'w-64'
+            className={`hidden md:flex md:flex-col sticky left-0 top-[73px] h-[calc(100vh-73px)] bg-surface/50 backdrop-blur-lg border-r border-border transition-all duration-300 flex-shrink-0 ${isCollapsed ? 'w-16' : 'w-64'
                 }`}
         >
             {/* Toggle Button */}
@@ -95,7 +104,7 @@ export default function Sidebar() {
             </button>
 
             {/* Navigation Items */}
-            <nav className={`space-y-2 ${isCollapsed ? 'p-2' : 'p-4'}`}>
+            <nav className={`flex-1 overflow-y-auto space-y-2 ${isCollapsed ? 'p-2' : 'p-4'}`}>
                 {navItems.map((item) => {
                     const isActive = pathname === item.href || pathname?.startsWith(item.href + '/');
 
@@ -169,6 +178,12 @@ export default function Sidebar() {
                     );
                 })}
             </nav>
+
+            {showAppStoreBadge && (
+                <div className={`border-t border-border/60 flex justify-center ${isCollapsed ? 'p-2' : 'p-4'}`}>
+                    <AppStoreBadge compact={isCollapsed} className={isCollapsed ? '' : 'w-full'} />
+                </div>
+            )}
         </aside>
     );
 }
