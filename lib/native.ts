@@ -290,8 +290,15 @@ export async function nativeSocialLogin(
         // Fall back to default/build-time values if offline
     }
 
-    if (provider === 'google' && !googleIosClientId) {
-        throw new Error('Google Sign-In is not configured for iOS yet.');
+    const platform = getNativePlatform();
+
+    if (provider === 'google') {
+        if (platform === 'ios' && !googleIosClientId) {
+            throw new Error('Google Sign-In is not configured for iOS yet.');
+        }
+        if (platform === 'android' && !googleWebClientId) {
+            throw new Error('Google Sign-In is not configured for Android yet.');
+        }
     }
 
     await SocialLogin.initialize({
@@ -300,9 +307,13 @@ export async function nativeSocialLogin(
             iOSClientId: googleIosClientId,
             iOSServerClientId: googleWebClientId || undefined,
         },
-        apple: {
-            clientId: appleClientId,
-        },
+        ...(platform === 'ios'
+            ? {
+                  apple: {
+                      clientId: appleClientId,
+                  },
+              }
+            : {}),
     });
 
     if (provider === 'google') {

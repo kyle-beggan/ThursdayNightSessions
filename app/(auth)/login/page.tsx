@@ -6,7 +6,7 @@ import Link from 'next/link';
 import Button from '@/components/ui/Button';
 import { useTheme } from '@/providers/ThemeProvider';
 import { useEffect, useState } from 'react';
-import { isNativeApp, nativeSocialLogin } from '@/lib/native';
+import { getNativePlatform, isNativeApp, nativeSocialLogin } from '@/lib/native';
 import { useToast } from '@/hooks/useToast';
 import AppStoreBadge from '@/components/ui/AppStoreBadge';
 
@@ -50,7 +50,7 @@ export default function LoginPage() {
         setSigningInProvider(provider);
         try {
             // Inside Capacitor iOS/Android WebView, use native OS sign-in to avoid Google's disallowed_useragent block
-            if (isNativeApp() && (provider === 'google' || provider === 'apple')) {
+            if (isNativeApp() && (provider === 'google' || (provider === 'apple' && getNativePlatform() === 'ios'))) {
                 const { idToken, name } = await nativeSocialLogin(provider);
                 const result = await signIn('native-social', {
                     provider,

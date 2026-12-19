@@ -58,6 +58,8 @@ export async function verifyGoogleIdToken(idToken: string): Promise<VerifiedSoci
         process.env.GOOGLE_IOS_CLIENT_ID ||
             '1081484036232-7icfb3auuat1vu4mre7va883h74bgap9.apps.googleusercontent.com',
         process.env.GOOGLE_ANDROID_CLIENT_ID,
+        '1081484036232-tddtehs7nrrpkmumdq2jelp6j2ugc550.apps.googleusercontent.com',
+        '1081484036232-qijnhvh6ti8c40r1jcv9ipoj568gr1ie.apps.googleusercontent.com',
         process.env.NEXT_PUBLIC_GOOGLE_IOS_CLIENT_ID,
         process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID,
     ].filter(Boolean);
