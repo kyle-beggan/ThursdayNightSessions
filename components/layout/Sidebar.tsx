@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import { isNativeApp, UNREAD_CHANGED_EVENT } from '@/lib/native';
-import AppStoreBadge from '@/components/ui/AppStoreBadge';
+import AppStoreBadge, { AndroidDownloadBadge } from '@/components/ui/AppStoreBadge';
 
 interface NavItem {
     name: string;
@@ -180,8 +180,9 @@ export default function Sidebar() {
             </nav>
 
             {showAppStoreBadge && (
-                <div className={`border-t border-border/60 flex justify-center ${isCollapsed ? 'p-2' : 'p-4'}`}>
+                <div className={`border-t border-border/60 flex flex-col items-center gap-2 ${isCollapsed ? 'p-2' : 'p-4'}`}>
                     <AppStoreBadge compact={isCollapsed} className={isCollapsed ? '' : 'w-full'} />
+                    <AndroidDownloadBadge compact={isCollapsed} className={isCollapsed ? '' : 'w-full'} />
                 </div>
             )}
         </aside>

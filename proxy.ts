@@ -76,6 +76,6 @@ export const config = {
         /*
          * Match all request paths except static assets, PWA manifest, well-known, and NextAuth routes
          */
-        '/((?!api/auth|_next/static|_next/image|favicon\\.ico|logo\\.png|manifest\\.webmanifest|\\.well-known/|icons/|images/).*)',
+        '/((?!api/auth|_next/static|_next/image|favicon\\.ico|logo\\.png|manifest\\.webmanifest|\\.well-known/|icons/|images/|downloads/).*)',
     ],
 };

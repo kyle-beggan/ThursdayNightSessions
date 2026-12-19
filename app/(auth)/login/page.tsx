@@ -8,7 +8,7 @@ import { useTheme } from '@/providers/ThemeProvider';
 import { useEffect, useState } from 'react';
 import { getNativePlatform, isNativeApp, nativeSocialLogin } from '@/lib/native';
 import { useToast } from '@/hooks/useToast';
-import AppStoreBadge from '@/components/ui/AppStoreBadge';
+import AppStoreBadge, { AndroidDownloadBadge } from '@/components/ui/AppStoreBadge';
 
 export default function LoginPage() {
     const { theme } = useTheme();
@@ -217,8 +217,9 @@ export default function LoginPage() {
                     </p>
                 </div>
 
-                <div className="mt-5 flex justify-center">
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
                     <AppStoreBadge />
+                    <AndroidDownloadBadge />
                 </div>
             </div>
         </div>

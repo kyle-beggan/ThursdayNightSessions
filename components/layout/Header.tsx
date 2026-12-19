@@ -8,7 +8,7 @@ import { Fragment, useState, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { useTheme } from '@/providers/ThemeProvider';
 import { isNativeApp, unregisterNativePush } from '@/lib/native';
-import { APP_STORE_URL, AppleLogoIcon } from '@/components/ui/AppStoreBadge';
+import { ANDROID_APK_URL, AndroidLogoIcon, APP_STORE_URL, AppleLogoIcon } from '@/components/ui/AppStoreBadge';
 
 const CreateSessionModal = dynamic(() => import('@/components/admin/CreateSessionModal'), { ssr: false });
 
@@ -145,20 +145,35 @@ export default function Header() {
                                                     )}
                                                 </Menu.Item>
                                                 {showAppStoreLink && (
-                                                    <Menu.Item>
-                                                        {({ active }) => (
-                                                            <a
-                                                                href={APP_STORE_URL}
-                                                                target="_blank"
-                                                                rel="noopener noreferrer"
-                                                                className={`${active ? 'bg-surface-hover' : ''
-                                                                    } flex items-center gap-2 px-4 py-2 text-sm text-text-primary transition-colors`}
-                                                            >
-                                                                <AppleLogoIcon className="w-4 h-4 shrink-0" />
-                                                                <span>Get iOS App</span>
-                                                            </a>
-                                                        )}
-                                                    </Menu.Item>
+                                                    <>
+                                                        <Menu.Item>
+                                                            {({ active }) => (
+                                                                <a
+                                                                    href={APP_STORE_URL}
+                                                                    target="_blank"
+                                                                    rel="noopener noreferrer"
+                                                                    className={`${active ? 'bg-surface-hover' : ''
+                                                                        } flex items-center gap-2 px-4 py-2 text-sm text-text-primary transition-colors`}
+                                                                >
+                                                                    <AppleLogoIcon className="w-4 h-4 shrink-0" />
+                                                                    <span>Get iOS App</span>
+                                                                </a>
+                                                            )}
+                                                        </Menu.Item>
+                                                        <Menu.Item>
+                                                            {({ active }) => (
+                                                                <a
+                                                                    href={ANDROID_APK_URL}
+                                                                    download="SleepyHollows.apk"
+                                                                    className={`${active ? 'bg-surface-hover' : ''
+                                                                        } flex items-center gap-2 px-4 py-2 text-sm text-text-primary transition-colors`}
+                                                                >
+                                                                    <AndroidLogoIcon className="w-4 h-4 shrink-0 text-[#3DDC84]" />
+                                                                    <span>Get Android App</span>
+                                                                </a>
+                                                            )}
+                                                        </Menu.Item>
+                                                    </>
                                                 )}
                                             </div>
                                             <div className="py-1">
