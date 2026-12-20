@@ -145,29 +145,17 @@ export async function POST(request: NextRequest) {
                     let notificationTitle = 'Global Chat';
 
                     if (sessionId) {
-                        const [
-                            { data: sessionMeta },
-                            { data: commitments },
-                            { data: visibilityRows },
-                            { data: approvedUsers },
-                        ] = await Promise.all([
+                        // Session chat: notify ONLY members who have RSVP'd to this session (excluding sender)
+                        const [{ data: sessionMeta }, { data: commitments }] = await Promise.all([
                             supabaseAdmin
                                 .from('sessions')
-                                .select('date, is_public')
+                                .select('date')
                                 .eq('id', sessionId)
                                 .single(),
                             supabaseAdmin
                                 .from('session_commitments')
                                 .select('user_id')
                                 .eq('session_id', sessionId),
-                            supabaseAdmin
-                                .from('session_visibility')
-                                .select('user_id')
-                                .eq('session_id', sessionId),
-                            supabaseAdmin
-                                .from('users')
-                                .select('id, user_type')
-                                .eq('status', 'approved'),
                         ]);
 
                         if (sessionMeta?.date) {
@@ -179,24 +167,12 @@ export async function POST(request: NextRequest) {
                             notificationTitle = 'Session Chat';
                         }
 
-                        if (sessionMeta?.is_public === false) {
-                            // Private session: notify committed players, explicitly visible users, and admins
-                            const allowedSet = new Set<string>();
-                            for (const c of commitments || []) allowedSet.add(c.user_id as string);
-                            for (const v of visibilityRows || []) allowedSet.add(v.user_id as string);
-                            for (const u of approvedUsers || []) {
-                                if (u.user_type === 'admin') allowedSet.add(u.id as string);
-                            }
-                            allowedSet.delete(session.user.id);
-                            recipientIds = [...allowedSet];
-                        } else {
-                            // Public session: notify all approved users (including RSVP'd players)
-                            const allSet = new Set<string>();
-                            for (const u of approvedUsers || []) allSet.add(u.id as string);
-                            for (const c of commitments || []) allSet.add(c.user_id as string);
-                            allSet.delete(session.user.id);
-                            recipientIds = [...allSet];
+                        const rsvpdSet = new Set<string>();
+                        for (const c of commitments || []) {
+                            if (c.user_id) rsvpdSet.add(c.user_id as string);
                         }
+                        rsvpdSet.delete(session.user.id);
+                        recipientIds = [...rsvpdSet];
                     } else {
                         const { data: users } = await supabaseAdmin
                             .from('users')

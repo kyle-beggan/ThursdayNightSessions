@@ -138,7 +138,7 @@ export async function DELETE(
         let failCount = 0;
         let recipientsCount = 0;
 
-        if (message && sessionData?.session_commitments) {
+        if (sessionData?.session_commitments) {
             interface CommitmentUser {
                 name: string;
                 phone: string | null;
@@ -150,28 +150,48 @@ export async function DELETE(
             }
 
             const commitments = sessionData.session_commitments as unknown as Commitment[];
-            const confirmedCommitments = commitments.filter((c) => !c.status || c.status === 'confirmed');
-            const confirmedUserIds = confirmedCommitments.map((c) => c.user_id).filter(Boolean);
-            const recipients = confirmedCommitments
+            const allRsvpdUserIds = [
+                ...new Set(commitments.map((c) => c.user_id).filter(Boolean)),
+            ];
+            const smsRecipients = commitments
                 .map((c) => c.users)
                 .filter((u): u is { name: string; phone: string } => Boolean(u && hasValidPhone(u.phone)));
 
-            recipientsCount = recipients.length;
+            recipientsCount = smsRecipients.length;
+
+            const formattedDate = sessionData.date
+                ? new Date(`${sessionData.date}T00:00:00`).toLocaleDateString('en-US', {
+                      weekday: 'short',
+                      month: 'short',
+                      day: 'numeric',
+                  })
+                : null;
+
+            const pushTitle = formattedDate
+                ? `Session Cancelled • ${formattedDate}`
+                : 'Session Cancelled';
+            const rawPushBody =
+                message?.trim() ||
+                (formattedDate
+                    ? `The Thursday Night Session on ${formattedDate} has been cancelled.`
+                    : 'A Thursday Night Session you RSVP’d to has been cancelled.');
+            const pushBody =
+                rawPushBody.length > 180 ? `${rawPushBody.slice(0, 177)}...` : rawPushBody;
 
             await Promise.all([
-                recipients.length > 0 && isTwilioConfigured()
-                    ? sendBulkSMS(recipients, message, '[SMS Cancellation]').then((result) => {
-                        sentCount = result.sentCount;
-                        failCount = result.failCount;
-                    })
+                message && smsRecipients.length > 0 && isTwilioConfigured()
+                    ? sendBulkSMS(smsRecipients, message, '[SMS Cancellation]').then((result) => {
+                          sentCount = result.sentCount;
+                          failCount = result.failCount;
+                      })
                     : Promise.resolve(),
-                confirmedUserIds.length > 0 && isPushConfigured()
-                    ? sendPushToUsers(confirmedUserIds, {
-                        title: 'Session Cancelled',
-                        body: message.length > 180 ? `${message.slice(0, 177)}...` : message,
-                        url: '/dashboard',
-                        type: 'cancellation',
-                    })
+                allRsvpdUserIds.length > 0 && isPushConfigured()
+                    ? sendPushToUsers(allRsvpdUserIds, {
+                          title: pushTitle,
+                          body: pushBody,
+                          url: '/dashboard',
+                          type: 'cancellation',
+                      })
                     : Promise.resolve(),
             ]);
         }

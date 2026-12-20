@@ -65,9 +65,9 @@ export default function MonthlySessionsView({ sessions, onRefresh }: MonthlySess
     }, [onRefresh, toast]);
 
     const handleDeleteSession = useCallback(async (session: SessionWithDetails) => {
-        const confirmedPlayers = session.commitments?.filter(c => !c.status || c.status === 'confirmed') || [];
+        const rsvpdPlayers = session.commitments || [];
 
-        if (confirmedPlayers.length > 0) {
+        if (rsvpdPlayers.length > 0) {
             setSessionToDelete(session);
             return;
         }
