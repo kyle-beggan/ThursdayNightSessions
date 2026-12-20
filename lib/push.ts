@@ -149,7 +149,7 @@ export interface PushPayload {
     subtitle?: string;
     body: string;
     url?: string;
-    type?: 'chat' | 'session_chat' | 'reminder' | 'broadcast' | 'cancellation';
+    type?: 'chat' | 'session_chat' | 'rsvp' | 'reminder' | 'broadcast' | 'cancellation';
     sessionId?: string | null;
 }
 
@@ -189,8 +189,11 @@ export async function sendPushToUsers(
     let sentCount = 0;
     let failCount = 0;
 
+    const isChatPush = !payload.type || payload.type === 'chat' || payload.type === 'session_chat';
+
     const messages = tokenRows.map((row) => {
-        const badgeCount = Math.max(1, unreadSummaries[row.user_id]?.totalCount || 1);
+        const trueUnread = unreadSummaries[row.user_id]?.totalCount || 0;
+        const badgeCount = isChatPush ? Math.max(1, trueUnread) : trueUnread;
         const androidTitle = payload.subtitle
             ? `${payload.title} — ${payload.subtitle}`
             : payload.title;
@@ -219,7 +222,7 @@ export async function sendPushToUsers(
                             ...(payload.subtitle ? { subtitle: payload.subtitle } : {}),
                             body: payload.body,
                         },
-                        badge: badgeCount,
+                        ...(isChatPush || badgeCount > 0 ? { badge: badgeCount } : {}),
                         sound: 'default',
                         'mutable-content': 1,
                     },
@@ -231,7 +234,7 @@ export async function sendPushToUsers(
                     title: androidTitle,
                     channelId: 'tns_messages',
                     sound: 'default',
-                    notificationCount: badgeCount,
+                    ...(isChatPush || badgeCount > 0 ? { notificationCount: badgeCount } : {}),
                 },
             },
         };

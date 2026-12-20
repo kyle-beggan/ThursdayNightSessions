@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { isPushConfigured, sendPushToUsers } from '@/lib/push';
 import { getBlockedUserIds } from '@/lib/moderation';
+import { publishChatMessage, type ChatMessagePayload } from '@/lib/chat-bus';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 
@@ -114,6 +115,18 @@ export async function POST(request: NextRequest) {
             console.error('Supabase error sending message:', error);
             return NextResponse.json({ error: error.message }, { status: 500 });
         }
+
+        // Broadcast immediately to all open SSE chat streams for this room
+        const normalizedUsers = Array.isArray(data.users) ? data.users[0] ?? null : data.users ?? null;
+        publishChatMessage(sessionId || null, {
+            id: data.id as string,
+            content: data.content as string,
+            created_at: data.created_at as string,
+            user_id: data.user_id as string,
+            session_id: (data.session_id as string | null) ?? null,
+            users: normalizedUsers,
+            reactions: (data.reactions as ChatMessagePayload['reactions']) || [],
+        });
 
         // Fire-and-forget native push notification to recipients with updated badge counts
         if (isPushConfigured()) {

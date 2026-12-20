@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import { useChat } from '@/hooks/useChat';
 import MessageBubble from './MessageBubble';
@@ -30,10 +30,32 @@ export default function ChatWindow({ sessionId = null, className = '' }: ChatWin
         userName: string;
     } | null>(null);
     const messagesEndRef = useRef<HTMLDivElement>(null);
+    const lastMarkedMessageIdRef = useRef<string | null>(null);
 
     const scrollToBottom = () => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     };
+
+    const markAsRead = useCallback(async () => {
+        try {
+            const res = await fetch('/api/chat/read', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ sessionId }),
+            });
+            if (res.ok) {
+                const data = await res.json();
+                if (typeof data.totalUnreadCount === 'number') {
+                    void syncAppBadge(data.totalUnreadCount);
+                    notifyUnreadChanged(data.totalUnreadCount);
+                } else {
+                    notifyUnreadChanged();
+                }
+            }
+        } catch (error) {
+            console.error('Failed to mark chat as read:', error);
+        }
+    }, [sessionId]);
 
     useEffect(() => {
         scrollToBottom();
@@ -41,28 +63,26 @@ export default function ChatWindow({ sessionId = null, className = '' }: ChatWin
 
     // Mark as read on mount and immediately sync app icon + nav unread badges
     useEffect(() => {
-        const markAsRead = async () => {
-            try {
-                const res = await fetch('/api/chat/read', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ sessionId }),
-                });
-                if (res.ok) {
-                    const data = await res.json();
-                    if (typeof data.totalUnreadCount === 'number') {
-                        void syncAppBadge(data.totalUnreadCount);
-                        notifyUnreadChanged(data.totalUnreadCount);
-                    } else {
-                        notifyUnreadChanged();
-                    }
-                }
-            } catch (error) {
-                console.error('Failed to mark chat as read:', error);
+        lastMarkedMessageIdRef.current = null;
+        void markAsRead();
+    }, [markAsRead]);
+
+    // Also mark as read when new real-time messages arrive while this chat window is open and visible
+    useEffect(() => {
+        if (loading || messages.length === 0) return;
+        const latestId = messages[messages.length - 1].id;
+        if (lastMarkedMessageIdRef.current === null) {
+            // Initial load was already covered by mount effect
+            lastMarkedMessageIdRef.current = latestId;
+            return;
+        }
+        if (latestId !== lastMarkedMessageIdRef.current) {
+            lastMarkedMessageIdRef.current = latestId;
+            if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+                void markAsRead();
             }
-        };
-        markAsRead();
-    }, [sessionId]);
+        }
+    }, [messages, loading, markAsRead]);
 
     const handleSend = async (e: React.FormEvent) => {
         e.preventDefault();
