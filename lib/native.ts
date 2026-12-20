@@ -7,27 +7,46 @@ export const UNREAD_CHANGED_EVENT = 'tns:unread-changed';
 export const OPEN_SESSION_EVENT = 'tns:open-session';
 export const PENDING_SESSION_STORAGE_KEY = 'tns_pending_open_session';
 
-export function dispatchOpenSession(sessionId: string, tab: 'details' | 'chat' = 'chat') {
+export interface PendingSessionOpen {
+    sessionId: string;
+    tab: 'details' | 'chat';
+    highlightUserId?: string;
+    notice?: string;
+}
+
+export function dispatchOpenSession(
+    sessionId: string,
+    tab: 'details' | 'chat' = 'chat',
+    meta?: { highlightUserId?: string; notice?: string }
+) {
     if (typeof window === 'undefined') return;
+    const payload: PendingSessionOpen = {
+        sessionId,
+        tab,
+        ...(meta?.highlightUserId ? { highlightUserId: meta.highlightUserId } : {}),
+        ...(meta?.notice ? { notice: meta.notice } : {}),
+    };
     try {
-        sessionStorage.setItem(PENDING_SESSION_STORAGE_KEY, JSON.stringify({ sessionId, tab }));
+        sessionStorage.setItem(PENDING_SESSION_STORAGE_KEY, JSON.stringify(payload));
     } catch {
         // Ignore storage errors
     }
-    window.dispatchEvent(new CustomEvent(OPEN_SESSION_EVENT, { detail: { sessionId, tab } }));
+    window.dispatchEvent(new CustomEvent(OPEN_SESSION_EVENT, { detail: payload }));
 }
 
-export function consumePendingSession(): { sessionId: string; tab: 'details' | 'chat' } | null {
+export function consumePendingSession(): PendingSessionOpen | null {
     if (typeof window === 'undefined') return null;
     try {
         const raw = sessionStorage.getItem(PENDING_SESSION_STORAGE_KEY);
         if (!raw) return null;
         sessionStorage.removeItem(PENDING_SESSION_STORAGE_KEY);
-        const parsed = JSON.parse(raw) as { sessionId?: string; tab?: string };
+        const parsed = JSON.parse(raw) as Partial<PendingSessionOpen>;
         if (parsed?.sessionId) {
             return {
                 sessionId: parsed.sessionId,
                 tab: parsed.tab === 'chat' ? 'chat' : 'details',
+                ...(parsed.highlightUserId ? { highlightUserId: parsed.highlightUserId } : {}),
+                ...(parsed.notice ? { notice: parsed.notice } : {}),
             };
         }
     } catch {
@@ -130,7 +149,13 @@ export async function triggerHaptic(type: 'light' | 'medium' | 'success' = 'ligh
 }
 
 export async function attachNotificationTapListener(
-    onNotificationTap: (payload: { url: string; sessionId?: string; type?: string }) => void
+    onNotificationTap: (payload: {
+        url: string;
+        sessionId?: string;
+        type?: string;
+        highlightUserId?: string;
+        notice?: string;
+    }) => void
 ): Promise<() => void> {
     if (!isNativeApp()) return () => {};
     try {
@@ -141,10 +166,20 @@ export async function attachNotificationTapListener(
                 const data = (action.notification.data || {}) as Record<string, string | undefined>;
                 const sessionId = data.sessionId || undefined;
                 const type = data.type || undefined;
+                const highlightUserId = data.highlightUserId || undefined;
+                const fallbackNotice =
+                    type === 'rsvp'
+                        ? [data.subtitle, action.notification.body].filter(Boolean).join(' — ') || undefined
+                        : undefined;
+                const notice = data.notice || fallbackNotice;
                 const targetUrl =
                     data.url ||
-                    (sessionId ? `/dashboard?session=${sessionId}&tab=chat` : type === 'chat' ? '/chat' : '/dashboard');
-                onNotificationTap({ url: targetUrl, sessionId, type });
+                    (sessionId
+                        ? `/dashboard?session=${sessionId}&tab=${type === 'session_chat' ? 'chat' : 'details'}`
+                        : type === 'chat'
+                          ? '/chat'
+                          : '/dashboard');
+                onNotificationTap({ url: targetUrl, sessionId, type, highlightUserId, notice });
             }
         );
         return () => {

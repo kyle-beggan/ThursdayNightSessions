@@ -20,9 +20,21 @@ interface SessionModalProps {
     session: SessionWithDetails;
     onUpdate: () => void;
     initialTab?: 'details' | 'chat';
+    notificationNotice?: string | null;
+    highlightUserId?: string | null;
+    onDismissNotice?: () => void;
 }
 
-export default function SessionModal({ isOpen, onClose, session, onUpdate, initialTab = 'details' }: SessionModalProps) {
+export default function SessionModal({
+    isOpen,
+    onClose,
+    session,
+    onUpdate,
+    initialTab = 'details',
+    notificationNotice = null,
+    highlightUserId = null,
+    onDismissNotice,
+}: SessionModalProps) {
     const toast = useToast();
     const { confirm } = useConfirm();
     const { data: sessionData } = useSession();
@@ -47,8 +59,11 @@ export default function SessionModal({ isOpen, onClose, session, onUpdate, initi
     useEffect(() => {
         if (isOpen) {
             setMainTab(initialTab);
+            if (notificationNotice || highlightUserId) {
+                setSubTab('players');
+            }
         }
-    }, [isOpen, initialTab]);
+    }, [isOpen, initialTab, notificationNotice, highlightUserId]);
     const [subTab, setSubTab] = useState<'players' | 'recordings' | 'photos' | 'visibility'>('players');
 
     // Visibility State
@@ -467,6 +482,32 @@ export default function SessionModal({ isOpen, onClose, session, onUpdate, initi
                             </div>
                         ) : (
                             <div className="space-y-4 overflow-y-auto flex-1 pr-2 min-h-0">
+                                {notificationNotice && (
+                                    <div className="flex items-start justify-between gap-3 rounded-xl border border-primary/50 bg-primary/15 px-3.5 py-2.5 text-sm text-text-primary shadow-sm">
+                                        <div className="flex items-start gap-2 min-w-0">
+                                            <span className="text-base leading-none mt-0.5 shrink-0" aria-hidden="true">🔔</span>
+                                            <div className="min-w-0">
+                                                <div className="text-[11px] font-semibold uppercase tracking-wide text-primary">
+                                                    Session RSVP Update
+                                                </div>
+                                                <div className="font-medium text-text-primary break-words">
+                                                    {notificationNotice}
+                                                </div>
+                                            </div>
+                                        </div>
+                                        {onDismissNotice && (
+                                            <button
+                                                type="button"
+                                                onClick={onDismissNotice}
+                                                aria-label="Dismiss notification"
+                                                className="text-text-secondary hover:text-text-primary px-1 text-sm leading-none cursor-pointer shrink-0"
+                                            >
+                                                ✕
+                                            </button>
+                                        )}
+                                    </div>
+                                )}
+
                                 {/* Date and Time */}
                                 <div>
                                     <h4 className="text-base font-bold text-text-primary mb-1">Date & Time</h4>
@@ -621,24 +662,39 @@ export default function SessionModal({ isOpen, onClose, session, onUpdate, initi
                                             const confirmed = session.commitments?.filter(c => !c.status || c.status === 'confirmed') || [];
                                             const maybe = session.commitments?.filter(c => c.status === 'maybe') || [];
 
-                                            const renderPlayerCard = (commitment: SessionWithDetails['commitments'][0]) => (
-                                                <div key={commitment.id} className="bg-primary/20 border border-primary/20 hover:bg-primary/30 hover:border-primary/50 hover:shadow-[0_0_15px_rgba(139,92,246,0.5)] rounded-lg p-2 transition-all duration-200 group flex flex-col items-center text-center">
-                                                    <div className="font-medium text-text-primary mb-1 w-full truncate text-sm">
-                                                        {commitment.user?.name}
-                                                    </div>
-                                                    <div className="flex flex-wrap gap-1 justify-center">
-                                                        {(commitment.capabilities || []).map((cap) => (
-                                                            <span
-                                                                key={cap.id}
-                                                                className="inline-flex items-center gap-1 px-2 py-0.5 bg-primary/20 text-primary text-xs rounded-full"
-                                                            >
-                                                                <CapabilityIcon capability={cap} className="w-3 h-3" />
-                                                                <span className="capitalize">{cap.name}</span>
+                                            const renderPlayerCard = (commitment: SessionWithDetails['commitments'][0]) => {
+                                                const isHighlighted = Boolean(highlightUserId && commitment.user_id === highlightUserId);
+                                                return (
+                                                    <div
+                                                        key={commitment.id}
+                                                        className={`rounded-lg p-2 transition-all duration-200 group flex flex-col items-center text-center ${
+                                                            isHighlighted
+                                                                ? 'bg-primary/30 border-2 border-primary ring-2 ring-primary/40 shadow-[0_0_20px_rgba(139,92,246,0.45)]'
+                                                                : 'bg-primary/20 border border-primary/20 hover:bg-primary/30 hover:border-primary/50 hover:shadow-[0_0_15px_rgba(139,92,246,0.5)]'
+                                                        }`}
+                                                    >
+                                                        {isHighlighted && (
+                                                            <span className="mb-1 inline-block rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                                                                New RSVP
                                                             </span>
-                                                        ))}
+                                                        )}
+                                                        <div className="font-medium text-text-primary mb-1 w-full truncate text-sm">
+                                                            {commitment.user?.name}
+                                                        </div>
+                                                        <div className="flex flex-wrap gap-1 justify-center">
+                                                            {(commitment.capabilities || []).map((cap) => (
+                                                                <span
+                                                                    key={cap.id}
+                                                                    className="inline-flex items-center gap-1 px-2 py-0.5 bg-primary/20 text-primary text-xs rounded-full"
+                                                                >
+                                                                    <CapabilityIcon capability={cap} className="w-3 h-3" />
+                                                                    <span className="capitalize">{cap.name}</span>
+                                                                </span>
+                                                            ))}
+                                                        </div>
                                                     </div>
-                                                </div>
-                                            );
+                                                );
+                                            };
 
                                             return (
                                                 <div className="space-y-6">

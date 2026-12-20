@@ -34,17 +34,29 @@ export default function NativeBridge() {
     }, [theme]);
 
     const handleDeepLink = useCallback(
-        (rawUrl: string, explicitSessionId?: string, type?: string) => {
+        (
+            rawUrl: string,
+            explicitSessionId?: string,
+            type?: string,
+            explicitHighlightUserId?: string,
+            explicitNotice?: string
+        ) => {
             try {
                 const parsed = new URL(rawUrl, window.location.origin);
                 const sessionId = explicitSessionId || parsed.searchParams.get('session') || undefined;
                 const tabParam = parsed.searchParams.get('tab');
                 const tab: 'details' | 'chat' =
                     tabParam === 'chat' || type === 'session_chat' ? 'chat' : 'details';
+                const highlightUserId =
+                    explicitHighlightUserId || parsed.searchParams.get('rsvpUser') || undefined;
+                const notice = explicitNotice || parsed.searchParams.get('notice') || undefined;
 
                 if (sessionId) {
-                    dispatchOpenSession(sessionId, tab);
-                    router.push(`/dashboard?session=${encodeURIComponent(sessionId)}&tab=${tab}`);
+                    dispatchOpenSession(sessionId, tab, { highlightUserId, notice });
+                    const query = new URLSearchParams({ session: sessionId, tab });
+                    if (highlightUserId) query.set('rsvpUser', highlightUserId);
+                    if (notice) query.set('notice', notice);
+                    router.push(`/dashboard?${query.toString()}`);
                     return;
                 }
 
@@ -67,9 +79,11 @@ export default function NativeBridge() {
         let cancelled = false;
 
         void (async () => {
-            cleanupTap = await attachNotificationTapListener(({ url, sessionId, type }) => {
-                handleDeepLink(url, sessionId, type);
-            });
+            cleanupTap = await attachNotificationTapListener(
+                ({ url, sessionId, type, highlightUserId, notice }) => {
+                    handleDeepLink(url, sessionId, type, highlightUserId, notice);
+                }
+            );
 
             try {
                 const { App } = await import('@capacitor/app');

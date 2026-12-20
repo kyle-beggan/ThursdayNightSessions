@@ -175,13 +175,22 @@ export async function POST(request: NextRequest) {
                     }
 
                     if (recipientIds.length > 0) {
+                        const noticeText = `${playerName} — ${bodyText}`;
+                        const deepLinkParams = new URLSearchParams({
+                            session: session_id,
+                            tab: 'details',
+                            rsvpUser: user_id,
+                            notice: noticeText,
+                        });
                         await sendPushToUsers(recipientIds, {
                             title,
                             subtitle: playerName,
                             body: bodyText,
-                            url: `/dashboard?session=${session_id}&tab=details`,
+                            url: `/dashboard?${deepLinkParams.toString()}`,
                             type: 'rsvp',
                             sessionId: session_id,
+                            highlightUserId: user_id,
+                            notice: noticeText,
                         });
                     }
                 } catch (pushErr) {

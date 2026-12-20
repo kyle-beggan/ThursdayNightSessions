@@ -23,7 +23,7 @@ export default function DashboardPage() {
 
     const fetchSessions = useCallback(async () => {
         try {
-            const response = await fetch('/api/sessions');
+            const response = await fetch('/api/sessions', { cache: 'no-store' });
             if (response.ok) {
                 const data = await response.json();
                 setSessions(data);
@@ -70,8 +70,17 @@ export default function DashboardPage() {
         const handleUnreadChanged = () => {
             void fetchSessions();
         };
+        const handleVisibilityChange = () => {
+            if (document.visibilityState === 'visible') {
+                void fetchSessions();
+            }
+        };
         window.addEventListener(UNREAD_CHANGED_EVENT, handleUnreadChanged);
-        return () => window.removeEventListener(UNREAD_CHANGED_EVENT, handleUnreadChanged);
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        return () => {
+            window.removeEventListener(UNREAD_CHANGED_EVENT, handleUnreadChanged);
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
+        };
     }, [fetchSessions]);
 
     if (isLoading) {

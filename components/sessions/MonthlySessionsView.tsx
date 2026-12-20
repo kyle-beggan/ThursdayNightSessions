@@ -8,7 +8,7 @@ import { useToast } from '@/hooks/useToast';
 import { useConfirm } from '@/providers/ConfirmProvider';
 import { FaChevronDown } from 'react-icons/fa';
 import { format } from 'date-fns';
-import { consumePendingSession, OPEN_SESSION_EVENT } from '@/lib/native';
+import { consumePendingSession, OPEN_SESSION_EVENT, type PendingSessionOpen } from '@/lib/native';
 
 const SessionModal = dynamic(() => import('../calendar/SessionModal'), { ssr: false });
 const DeleteSessionModal = dynamic(() => import('../admin/DeleteSessionModal'), { ssr: false });
@@ -29,6 +29,8 @@ export default function MonthlySessionsView({ sessions, onRefresh }: MonthlySess
 
     const [selectedSession, setSelectedSession] = useState<SessionWithDetails | null>(null);
     const [selectedSessionTab, setSelectedSessionTab] = useState<'details' | 'chat'>('details');
+    const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+    const [highlightUserId, setHighlightUserId] = useState<string | null>(null);
     const [sessionToDelete, setSessionToDelete] = useState<SessionWithDetails | null>(null);
     const [isDeletingSession, setIsDeletingSession] = useState(false);
 
@@ -124,16 +126,24 @@ export default function MonthlySessionsView({ sessions, onRefresh }: MonthlySess
         };
     }, [sessions]);
 
-    // Open session modal automatically when deep-linked via push notification (?session=<id>&tab=chat)
+    // Open session modal automatically when deep-linked via push notification (?session=<id>&tab=...)
     // Works for cold starts (URL / sessionStorage) AND when already mounted on /dashboard (custom event).
+    // Always triggers onRefresh() so newly added RSVPs / updates appear live inside the opened modal.
     useEffect(() => {
         if (typeof window === 'undefined' || sessions.length === 0) return;
 
-        const openById = (targetId: string, tab: 'details' | 'chat') => {
+        const openById = (
+            targetId: string,
+            tab: 'details' | 'chat',
+            meta?: { highlightUserId?: string; notice?: string }
+        ) => {
             const match = sessions.find((s) => s.id === targetId);
             if (match) {
                 setSelectedSession(match);
                 setSelectedSessionTab(tab);
+                setHighlightUserId(meta?.highlightUserId || null);
+                setSessionNotice(meta?.notice || null);
+                onRefresh();
                 return true;
             }
             return false;
@@ -142,31 +152,41 @@ export default function MonthlySessionsView({ sessions, onRefresh }: MonthlySess
         const params = new URLSearchParams(window.location.search);
         const queryId = params.get('session');
         const queryTab: 'details' | 'chat' = params.get('tab') === 'chat' ? 'chat' : 'details';
+        const queryHighlight = params.get('rsvpUser') || undefined;
+        const queryNotice = params.get('notice') || undefined;
 
-        if (queryId && openById(queryId, queryTab)) {
+        if (queryId && openById(queryId, queryTab, { highlightUserId: queryHighlight, notice: queryNotice })) {
             consumePendingSession();
             params.delete('session');
             params.delete('tab');
+            params.delete('rsvpUser');
+            params.delete('notice');
             const cleanUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
             window.history.replaceState({}, '', cleanUrl);
         } else {
             const pending = consumePendingSession();
             if (pending) {
-                openById(pending.sessionId, pending.tab);
+                openById(pending.sessionId, pending.tab, {
+                    highlightUserId: pending.highlightUserId,
+                    notice: pending.notice,
+                });
             }
         }
 
         const handleOpenSession = (e: Event) => {
-            const detail = (e as CustomEvent<{ sessionId?: string; tab?: 'details' | 'chat' }>).detail;
+            const detail = (e as CustomEvent<Partial<PendingSessionOpen>>).detail;
             if (detail?.sessionId) {
                 consumePendingSession();
-                openById(detail.sessionId, detail.tab || 'chat');
+                openById(detail.sessionId, detail.tab || 'details', {
+                    highlightUserId: detail.highlightUserId,
+                    notice: detail.notice,
+                });
             }
         };
 
         window.addEventListener(OPEN_SESSION_EVENT, handleOpenSession);
         return () => window.removeEventListener(OPEN_SESSION_EVENT, handleOpenSession);
-    }, [sessions]);
+    }, [sessions, onRefresh]);
 
     // Update selected session when sessions list changes (e.g. after refresh)
     // This keeps the modal data fresh without closing it
@@ -340,9 +360,17 @@ export default function MonthlySessionsView({ sessions, onRefresh }: MonthlySess
                     onClose={() => {
                         setSelectedSession(null);
                         setSelectedSessionTab('details');
+                        setSessionNotice(null);
+                        setHighlightUserId(null);
                     }}
                     session={selectedSession}
                     initialTab={selectedSessionTab}
+                    notificationNotice={sessionNotice}
+                    highlightUserId={highlightUserId}
+                    onDismissNotice={() => {
+                        setSessionNotice(null);
+                        setHighlightUserId(null);
+                    }}
                     onUpdate={() => {
                         onRefresh();
                         // Don't close here, let the modal handle closing if needed (e.g. RSVP)

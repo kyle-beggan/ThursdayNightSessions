@@ -151,6 +151,8 @@ export interface PushPayload {
     url?: string;
     type?: 'chat' | 'session_chat' | 'rsvp' | 'reminder' | 'broadcast' | 'cancellation';
     sessionId?: string | null;
+    highlightUserId?: string | null;
+    notice?: string | null;
 }
 
 const INVALID_TOKEN_CODES = new Set([
@@ -210,6 +212,8 @@ export async function sendPushToUsers(
                 title: payload.title,
                 subtitle: payload.subtitle || '',
                 badge: String(badgeCount),
+                highlightUserId: payload.highlightUserId || '',
+                notice: payload.notice || '',
             },
             apns: {
                 headers: {
