@@ -149,10 +149,90 @@ export interface PushPayload {
     subtitle?: string;
     body: string;
     url?: string;
-    type?: 'chat' | 'session_chat' | 'rsvp' | 'reminder' | 'broadcast' | 'cancellation';
+    type?:
+        | 'chat'
+        | 'session_chat'
+        | 'rsvp'
+        | 'recording'
+        | 'photo'
+        | 'setlist'
+        | 'comment'
+        | 'reaction'
+        | 'reminder'
+        | 'broadcast'
+        | 'cancellation';
     sessionId?: string | null;
     highlightUserId?: string | null;
     notice?: string | null;
+}
+
+/**
+ * Resolves eligible push recipients for a session (respecting public vs. private visibility)
+ * along with its formatted display date.
+ */
+export async function getSessionEligibleRecipients(
+    sessionId: string,
+    excludeUserId?: string
+): Promise<{
+    recipientIds: string[];
+    formattedDate: string | null;
+    sessionDate: string | null;
+}> {
+    const [
+        { data: sessionMeta },
+        { data: approvedUsers },
+        { data: visibilityRows },
+        { data: commitments },
+    ] = await Promise.all([
+        supabaseAdmin
+            .from('sessions')
+            .select('date, is_public')
+            .eq('id', sessionId)
+            .maybeSingle(),
+        supabaseAdmin
+            .from('users')
+            .select('id, user_type')
+            .eq('status', 'approved'),
+        supabaseAdmin
+            .from('session_visibility')
+            .select('user_id')
+            .eq('session_id', sessionId),
+        supabaseAdmin
+            .from('session_commitments')
+            .select('user_id')
+            .eq('session_id', sessionId),
+    ]);
+
+    const sessionDate = (sessionMeta?.date as string | undefined) || null;
+    const formattedDate = sessionDate
+        ? new Date(`${sessionDate}T00:00:00`).toLocaleDateString('en-US', {
+              weekday: 'short',
+              month: 'short',
+              day: 'numeric',
+          })
+        : null;
+
+    const allowedSet = new Set<string>();
+    if (sessionMeta?.is_public === false) {
+        for (const v of visibilityRows || []) allowedSet.add(v.user_id as string);
+        for (const c of commitments || []) allowedSet.add(c.user_id as string);
+        for (const u of approvedUsers || []) {
+            if (u.user_type === 'admin') allowedSet.add(u.id as string);
+        }
+    } else {
+        for (const u of approvedUsers || []) allowedSet.add(u.id as string);
+        for (const c of commitments || []) allowedSet.add(c.user_id as string);
+    }
+
+    if (excludeUserId) {
+        allowedSet.delete(excludeUserId);
+    }
+
+    return {
+        recipientIds: [...allowedSet],
+        formattedDate,
+        sessionDate,
+    };
 }
 
 const INVALID_TOKEN_CODES = new Set([
@@ -218,6 +298,7 @@ export async function sendPushToUsers(
             apns: {
                 headers: {
                     'apns-priority': '10',
+                    'apns-push-type': 'alert',
                 },
                 payload: {
                     aps: {
@@ -229,6 +310,8 @@ export async function sendPushToUsers(
                         ...(isChatPush || badgeCount > 0 ? { badge: badgeCount } : {}),
                         sound: 'default',
                         'mutable-content': 1,
+                        category: payload.type || 'chat',
+                        'thread-id': payload.sessionId ? `session-${payload.sessionId}` : (payload.type || 'chat'),
                     },
                 },
             },

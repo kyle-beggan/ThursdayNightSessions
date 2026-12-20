@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import { useToast } from '@/hooks/useToast';
+import { triggerHaptic } from '@/lib/native';
 import { Song, Capability } from '@/lib/types';
 import CapabilityIcon from '@/components/ui/CapabilityIcon';
 
@@ -144,6 +145,7 @@ export default function AddSongModal({ isOpen, onClose, onSongAdded, initialData
             });
 
             if (res.ok) {
+                void triggerHaptic('success');
                 toast.success(initialData ? 'Song updated successfully' : 'Song added successfully');
                 setFormData({ title: '', artist: '', key: '', tempo: '', resource_url: '', capabilities: [] });
                 onSongAdded();

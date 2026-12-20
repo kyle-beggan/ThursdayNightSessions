@@ -3,7 +3,11 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { hasValidPhone, isTwilioConfigured, sendBulkSMS } from '@/lib/twilio';
-import { isPushConfigured, sendPushToUsers } from '@/lib/push';
+import {
+    getSessionEligibleRecipients,
+    isPushConfigured,
+    sendPushToUsers,
+} from '@/lib/push';
 
 export async function GET(
     request: NextRequest,
@@ -243,8 +247,22 @@ export async function PATCH(
 
         // 2. Update songs and visibility in parallel
         const tasks: Promise<NextResponse | null>[] = [];
+        let newlyAddedSongNames: string[] = [];
 
         if (songs) {
+            // Capture existing song names before replacing so we know what was newly added
+            const { data: existingSessionSongs } = await supabaseAdmin
+                .from('session_songs')
+                .select('song_name')
+                .eq('session_id', id);
+
+            const previousNames = new Set(
+                (existingSessionSongs || []).map((s) => String(s.song_name || '').trim().toLowerCase())
+            );
+            newlyAddedSongNames = (songs as { song_name: string }[])
+                .map((s) => String(s.song_name || '').trim())
+                .filter((name) => name && !previousNames.has(name.toLowerCase()));
+
             tasks.push(
                 (async () => {
                     const { error: deleteError } = await supabaseAdmin
@@ -307,6 +325,41 @@ export async function PATCH(
             const results = await Promise.all(tasks);
             const errorResponse = results.find((r) => r !== null);
             if (errorResponse) return errorResponse;
+        }
+
+        // Notify bandmates when new songs are added to an upcoming session's setlist
+        if (newlyAddedSongNames.length > 0 && isPushConfigured()) {
+            const editorName = session.user.name || 'A bandmate';
+            const addedNames = [...new Set(newlyAddedSongNames)];
+            void (async () => {
+                try {
+                    const { recipientIds, formattedDate, sessionDate } =
+                        await getSessionEligibleRecipients(id, session.user.id);
+                    const todayStr = new Date().toISOString().split('T')[0];
+                    if (sessionDate && sessionDate < todayStr) return;
+                    if (recipientIds.length === 0) return;
+
+                    const bodyText =
+                        addedNames.length === 1
+                            ? `Added "${addedNames[0]}" to the setlist`
+                            : `Added ${addedNames.length} songs to the setlist: ${addedNames
+                                  .slice(0, 3)
+                                  .join(', ')}${addedNames.length > 3 ? '...' : ''}`;
+
+                    await sendPushToUsers(recipientIds, {
+                        title: formattedDate
+                            ? `Setlist Updated • ${formattedDate}`
+                            : 'Setlist Updated',
+                        subtitle: editorName,
+                        body: bodyText,
+                        url: `/dashboard?session=${id}&tab=details`,
+                        type: 'setlist',
+                        sessionId: id,
+                    });
+                } catch (pushErr) {
+                    console.error('[Push] Failed to dispatch setlist push:', pushErr);
+                }
+            })();
         }
 
         return NextResponse.json({ success: true });

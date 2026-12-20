@@ -29,6 +29,7 @@ export default function MonthlySessionsView({ sessions, onRefresh }: MonthlySess
 
     const [selectedSession, setSelectedSession] = useState<SessionWithDetails | null>(null);
     const [selectedSessionTab, setSelectedSessionTab] = useState<'details' | 'chat'>('details');
+    const [selectedSessionSubTab, setSelectedSessionSubTab] = useState<'players' | 'recordings' | 'photos'>('players');
     const [sessionNotice, setSessionNotice] = useState<string | null>(null);
     const [highlightUserId, setHighlightUserId] = useState<string | null>(null);
     const [sessionToDelete, setSessionToDelete] = useState<SessionWithDetails | null>(null);
@@ -135,12 +136,17 @@ export default function MonthlySessionsView({ sessions, onRefresh }: MonthlySess
         const openById = (
             targetId: string,
             tab: 'details' | 'chat',
-            meta?: { highlightUserId?: string; notice?: string }
+            meta?: {
+                subTab?: 'players' | 'recordings' | 'photos';
+                highlightUserId?: string;
+                notice?: string;
+            }
         ) => {
             const match = sessions.find((s) => s.id === targetId);
             if (match) {
                 setSelectedSession(match);
                 setSelectedSessionTab(tab);
+                setSelectedSessionSubTab(meta?.subTab || 'players');
                 setHighlightUserId(meta?.highlightUserId || null);
                 setSessionNotice(meta?.notice || null);
                 onRefresh();
@@ -152,13 +158,26 @@ export default function MonthlySessionsView({ sessions, onRefresh }: MonthlySess
         const params = new URLSearchParams(window.location.search);
         const queryId = params.get('session');
         const queryTab: 'details' | 'chat' = params.get('tab') === 'chat' ? 'chat' : 'details';
+        const rawSubTab = params.get('subTab');
+        const querySubTab: 'players' | 'recordings' | 'photos' | undefined =
+            rawSubTab === 'recordings' || rawSubTab === 'photos' || rawSubTab === 'players'
+                ? rawSubTab
+                : undefined;
         const queryHighlight = params.get('rsvpUser') || undefined;
         const queryNotice = params.get('notice') || undefined;
 
-        if (queryId && openById(queryId, queryTab, { highlightUserId: queryHighlight, notice: queryNotice })) {
+        if (
+            queryId &&
+            openById(queryId, queryTab, {
+                subTab: querySubTab,
+                highlightUserId: queryHighlight,
+                notice: queryNotice,
+            })
+        ) {
             consumePendingSession();
             params.delete('session');
             params.delete('tab');
+            params.delete('subTab');
             params.delete('rsvpUser');
             params.delete('notice');
             const cleanUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
@@ -167,6 +186,7 @@ export default function MonthlySessionsView({ sessions, onRefresh }: MonthlySess
             const pending = consumePendingSession();
             if (pending) {
                 openById(pending.sessionId, pending.tab, {
+                    subTab: pending.subTab,
                     highlightUserId: pending.highlightUserId,
                     notice: pending.notice,
                 });
@@ -178,6 +198,7 @@ export default function MonthlySessionsView({ sessions, onRefresh }: MonthlySess
             if (detail?.sessionId) {
                 consumePendingSession();
                 openById(detail.sessionId, detail.tab || 'details', {
+                    subTab: detail.subTab,
                     highlightUserId: detail.highlightUserId,
                     notice: detail.notice,
                 });
@@ -360,11 +381,13 @@ export default function MonthlySessionsView({ sessions, onRefresh }: MonthlySess
                     onClose={() => {
                         setSelectedSession(null);
                         setSelectedSessionTab('details');
+                        setSelectedSessionSubTab('players');
                         setSessionNotice(null);
                         setHighlightUserId(null);
                     }}
                     session={selectedSession}
                     initialTab={selectedSessionTab}
+                    initialSubTab={selectedSessionSubTab}
                     notificationNotice={sessionNotice}
                     highlightUserId={highlightUserId}
                     onDismissNotice={() => {

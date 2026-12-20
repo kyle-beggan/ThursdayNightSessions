@@ -10,6 +10,7 @@ export const PENDING_SESSION_STORAGE_KEY = 'tns_pending_open_session';
 export interface PendingSessionOpen {
     sessionId: string;
     tab: 'details' | 'chat';
+    subTab?: 'players' | 'recordings' | 'photos';
     highlightUserId?: string;
     notice?: string;
 }
@@ -17,12 +18,17 @@ export interface PendingSessionOpen {
 export function dispatchOpenSession(
     sessionId: string,
     tab: 'details' | 'chat' = 'chat',
-    meta?: { highlightUserId?: string; notice?: string }
+    meta?: {
+        subTab?: 'players' | 'recordings' | 'photos';
+        highlightUserId?: string;
+        notice?: string;
+    }
 ) {
     if (typeof window === 'undefined') return;
     const payload: PendingSessionOpen = {
         sessionId,
         tab,
+        ...(meta?.subTab ? { subTab: meta.subTab } : {}),
         ...(meta?.highlightUserId ? { highlightUserId: meta.highlightUserId } : {}),
         ...(meta?.notice ? { notice: meta.notice } : {}),
     };
@@ -45,6 +51,7 @@ export function consumePendingSession(): PendingSessionOpen | null {
             return {
                 sessionId: parsed.sessionId,
                 tab: parsed.tab === 'chat' ? 'chat' : 'details',
+                ...(parsed.subTab ? { subTab: parsed.subTab } : {}),
                 ...(parsed.highlightUserId ? { highlightUserId: parsed.highlightUserId } : {}),
                 ...(parsed.notice ? { notice: parsed.notice } : {}),
             };
@@ -383,6 +390,39 @@ export async function nativeSocialLogin(
     return { idToken: result.idToken, name: fullName || undefined };
 }
 
+function getSessionReminderNotificationId(sessionId: string): number {
+    let hash = 0;
+    for (let i = 0; i < sessionId.length; i++) {
+        hash = (hash * 31 + sessionId.charCodeAt(i)) | 0;
+    }
+    return Math.abs(hash % 2147483000) + 1;
+}
+
+export async function attachLocalNotificationTapListener(
+    onNotificationTap: (payload: { url: string; sessionId?: string }) => void
+): Promise<() => void> {
+    if (!isNativeApp()) return () => {};
+    try {
+        const { LocalNotifications } = await import('@capacitor/local-notifications');
+        const listener = await LocalNotifications.addListener(
+            'localNotificationActionPerformed',
+            (action) => {
+                const extra = (action.notification.extra || {}) as Record<string, string | undefined>;
+                const sessionId = extra.sessionId || undefined;
+                const targetUrl =
+                    extra.url ||
+                    (sessionId ? `/dashboard?session=${sessionId}&tab=details` : '/dashboard');
+                onNotificationTap({ url: targetUrl, sessionId });
+            }
+        );
+        return () => {
+            void listener.remove();
+        };
+    } catch {
+        return () => {};
+    }
+}
+
 export async function scheduleLocalSessionReminder(session: {
     id: string;
     date: string;
@@ -392,29 +432,43 @@ export async function scheduleLocalSessionReminder(session: {
     if (!isNativeApp()) return false;
     try {
         const { LocalNotifications } = await import('@capacitor/local-notifications');
-        const perm = await LocalNotifications.requestPermissions();
-        if (perm.display !== 'granted') return false;
+        const check = await LocalNotifications.checkPermissions();
+        let display = check.display;
+        if (display === 'prompt' || display === 'prompt-with-rationale') {
+            const perm = await LocalNotifications.requestPermissions();
+            display = perm.display;
+        }
+        if (display !== 'granted') return false;
 
         const startDate = new Date(`${session.date}T${session.start_time}`);
+        if (Number.isNaN(startDate.getTime())) return false;
+
         const hoursBefore = session.hoursBefore ?? 2;
         const triggerAt = new Date(startDate.getTime() - hoursBefore * 60 * 60 * 1000);
         if (triggerAt.getTime() <= Date.now()) return false;
 
-        // Stable numeric ID derived from session UUID
-        let hash = 0;
-        for (let i = 0; i < session.id.length; i++) {
-            hash = (hash * 31 + session.id.charCodeAt(i)) | 0;
-        }
-        const notificationId = Math.abs(hash % 2147483000) + 1;
+        const notificationId = getSessionReminderNotificationId(session.id);
+
+        // Replace any previously scheduled alarm for this session
+        await LocalNotifications.cancel({ notifications: [{ id: notificationId }] }).catch(() => {});
+
+        const formattedTime = startDate.toLocaleTimeString('en-US', {
+            hour: 'numeric',
+            minute: '2-digit',
+        });
 
         await LocalNotifications.schedule({
             notifications: [
                 {
                     id: notificationId,
                     title: 'Thursday Night Session Starting Soon 🎸',
-                    body: `Your session at Sleepy Hollows starts in ${hoursBefore} hours!`,
-                    schedule: { at: triggerAt },
-                    extra: { url: `/dashboard?session=${session.id}` },
+                    body: `Your session at Sleepy Hollows starts in ${hoursBefore} hours (${formattedTime})!`,
+                    schedule: { at: triggerAt, allowWhileIdle: true },
+                    channelId: 'tns_messages',
+                    extra: {
+                        url: `/dashboard?session=${session.id}&tab=details`,
+                        sessionId: session.id,
+                    },
                 },
             ],
         });
@@ -422,5 +476,16 @@ export async function scheduleLocalSessionReminder(session: {
     } catch (err) {
         console.warn('[Native] Failed to schedule local reminder:', err);
         return false;
+    }
+}
+
+export async function cancelLocalSessionReminder(sessionId: string): Promise<void> {
+    if (!isNativeApp()) return;
+    try {
+        const { LocalNotifications } = await import('@capacitor/local-notifications');
+        const notificationId = getSessionReminderNotificationId(sessionId);
+        await LocalNotifications.cancel({ notifications: [{ id: notificationId }] });
+    } catch (err) {
+        console.warn('[Native] Failed to cancel local reminder:', err);
     }
 }

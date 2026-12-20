@@ -7,6 +7,7 @@ import Image from 'next/image';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import { useToast } from '@/hooks/useToast';
+import { triggerHaptic } from '@/lib/native';
 import { formatDateTime } from '@/lib/utils';
 
 const ReportContentModal = dynamic(() => import('@/components/moderation/ReportContentModal'), {
@@ -83,6 +84,7 @@ export default function RecordingCommentsModal({ isOpen, onClose, recording, onC
             });
 
             if (res.ok) {
+                void triggerHaptic('light');
                 const newComment = await res.json();
                 setComments(prev => [...prev, newComment]);
                 setNewMessage('');

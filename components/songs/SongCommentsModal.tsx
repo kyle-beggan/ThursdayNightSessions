@@ -7,6 +7,7 @@ import Image from 'next/image';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import { useToast } from '@/hooks/useToast';
+import { triggerHaptic } from '@/lib/native';
 import { formatDateTime } from '@/lib/utils';
 import { Song } from '@/lib/types';
 
@@ -84,6 +85,7 @@ export default function SongCommentsModal({ isOpen, onClose, song, onCommentAdde
             });
 
             if (res.ok) {
+                void triggerHaptic('light');
                 const newComment = await res.json();
                 setComments(prev => [...prev, newComment]);
                 setNewMessage('');

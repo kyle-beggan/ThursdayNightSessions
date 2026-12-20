@@ -12,6 +12,7 @@ import { useSession } from 'next-auth/react';
 import { createClient } from '@/lib/supabase/client';
 import { useConfirm } from '@/providers/ConfirmProvider';
 import { useToast } from '@/hooks/useToast';
+import { triggerHaptic } from '@/lib/native';
 
 const ReportContentModal = dynamic(() => import('@/components/moderation/ReportContentModal'), {
     ssr: false,
@@ -87,6 +88,7 @@ export default function PhotoGallery({ sessionId, onUpdate }: { sessionId: strin
     };
 
     const handleUploadComplete = () => {
+        void triggerHaptic('success');
         fetchPhotos();
         if (onUpdate) onUpdate();
     };

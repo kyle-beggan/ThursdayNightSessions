@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useTheme } from '@/providers/ThemeProvider';
 import { useToast } from '@/hooks/useToast';
 import {
+    attachLocalNotificationTapListener,
     attachNotificationTapListener,
     dispatchOpenSession,
     hideNativeSplashScreen,
@@ -47,13 +48,23 @@ export default function NativeBridge() {
                 const tabParam = parsed.searchParams.get('tab');
                 const tab: 'details' | 'chat' =
                     tabParam === 'chat' || type === 'session_chat' ? 'chat' : 'details';
+                const subTabParam = parsed.searchParams.get('subTab');
+                const subTab: 'players' | 'recordings' | 'photos' | undefined =
+                    subTabParam === 'recordings' || subTabParam === 'photos' || subTabParam === 'players'
+                        ? subTabParam
+                        : type === 'recording'
+                          ? 'recordings'
+                          : type === 'photo'
+                            ? 'photos'
+                            : undefined;
                 const highlightUserId =
                     explicitHighlightUserId || parsed.searchParams.get('rsvpUser') || undefined;
                 const notice = explicitNotice || parsed.searchParams.get('notice') || undefined;
 
                 if (sessionId) {
-                    dispatchOpenSession(sessionId, tab, { highlightUserId, notice });
+                    dispatchOpenSession(sessionId, tab, { subTab, highlightUserId, notice });
                     const query = new URLSearchParams({ session: sessionId, tab });
+                    if (subTab) query.set('subTab', subTab);
                     if (highlightUserId) query.set('rsvpUser', highlightUserId);
                     if (notice) query.set('notice', notice);
                     router.push(`/dashboard?${query.toString()}`);
@@ -75,6 +86,7 @@ export default function NativeBridge() {
         if (!isNativeApp()) return;
 
         let cleanupTap: (() => void) | undefined;
+        let cleanupLocalTap: (() => void) | undefined;
         let removeUrlListener: (() => void) | undefined;
         let cancelled = false;
 
@@ -84,6 +96,10 @@ export default function NativeBridge() {
                     handleDeepLink(url, sessionId, type, highlightUserId, notice);
                 }
             );
+
+            cleanupLocalTap = await attachLocalNotificationTapListener(({ url, sessionId }) => {
+                handleDeepLink(url, sessionId, 'reminder');
+            });
 
             try {
                 const { App } = await import('@capacitor/app');
@@ -105,6 +121,7 @@ export default function NativeBridge() {
         return () => {
             cancelled = true;
             cleanupTap?.();
+            cleanupLocalTap?.();
             removeUrlListener?.();
         };
     }, [handleDeepLink]);

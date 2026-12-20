@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabase/admin';
+import {
+    getSessionEligibleRecipients,
+    isPushConfigured,
+    sendPushToUsers,
+} from '@/lib/push';
 
 export async function POST(request: NextRequest) {
     try {
@@ -30,6 +35,34 @@ export async function POST(request: NextRequest) {
         if (error) {
             console.error('Error saving recording:', error);
             return NextResponse.json({ error: 'Failed to save recording' }, { status: 500 });
+        }
+
+        // Fire-and-forget push notification to eligible bandmates
+        if (isPushConfigured()) {
+            const uploaderName = session.user.name || 'A bandmate';
+            const cleanTitle = String(title).trim();
+            void (async () => {
+                try {
+                    const { recipientIds, formattedDate } = await getSessionEligibleRecipients(
+                        session_id,
+                        session.user.id
+                    );
+                    if (recipientIds.length > 0) {
+                        await sendPushToUsers(recipientIds, {
+                            title: formattedDate
+                                ? `New Recording • ${formattedDate}`
+                                : 'New Rehearsal Recording',
+                            subtitle: uploaderName,
+                            body: `Uploaded "${cleanTitle}"`,
+                            url: `/dashboard?session=${session_id}&tab=details&subTab=recordings`,
+                            type: 'recording',
+                            sessionId: session_id,
+                        });
+                    }
+                } catch (pushErr) {
+                    console.error('[Push] Failed to dispatch recording push:', pushErr);
+                }
+            })();
         }
 
         return NextResponse.json(data);

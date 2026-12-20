@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { getBlockedUserIds } from '@/lib/moderation';
+import { isPushConfigured, sendPushToUsers } from '@/lib/push';
 // GET /api/recordings/[id]/comments
 export async function GET(
     request: NextRequest,
@@ -81,6 +82,49 @@ export async function POST(
         if (error) {
             console.error('Error creating recording comment:', error);
             return NextResponse.json({ error: 'Failed to create comment' }, { status: 500 });
+        }
+
+        // Notify recording uploader and prior commenters in this thread
+        if (isPushConfigured()) {
+            const commenterName = session.user.name || 'A bandmate';
+            const trimmed = message.trim();
+            const preview = trimmed.length > 140 ? `${trimmed.slice(0, 137)}...` : trimmed;
+            void (async () => {
+                try {
+                    const [{ data: recordingRow }, { data: threadComments }] = await Promise.all([
+                        supabaseAdmin
+                            .from('session_recordings')
+                            .select('title, created_by')
+                            .eq('id', id)
+                            .maybeSingle(),
+                        supabaseAdmin
+                            .from('recording_comments')
+                            .select('user_id')
+                            .eq('recording_id', id),
+                    ]);
+
+                    const recipientSet = new Set<string>();
+                    if (recordingRow?.created_by) recipientSet.add(recordingRow.created_by as string);
+                    for (const c of threadComments || []) {
+                        if (c.user_id) recipientSet.add(c.user_id as string);
+                    }
+                    recipientSet.delete(session.user.id);
+
+                    const recipientIds = [...recipientSet];
+                    if (recipientIds.length > 0) {
+                        const recTitle = (recordingRow?.title as string | undefined) || 'Recording';
+                        await sendPushToUsers(recipientIds, {
+                            title: `Recording Comment • ${recTitle}`,
+                            subtitle: commenterName,
+                            body: preview,
+                            url: '/recordings',
+                            type: 'comment',
+                        });
+                    }
+                } catch (pushErr) {
+                    console.error('[Push] Failed to dispatch recording comment push:', pushErr);
+                }
+            })();
         }
 
         return NextResponse.json(data);

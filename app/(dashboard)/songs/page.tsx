@@ -85,6 +85,7 @@ export default function SongsPage() {
 
             await fetchSongs();
             if (addedCount > 0) {
+                void triggerHaptic('success');
                 toast.success(
                     addedToSession
                         ? `Added ${addedCount} ${addedCount === 1 ? 'song' : 'songs'} to the session & Song Library!`

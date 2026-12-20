@@ -17,6 +17,11 @@ import { createClient } from '@/lib/supabase/client';
 import SongPicker from '@/components/ui/SongPicker';
 import PhotoGallery from '@/components/session/PhotoGallery';
 import VisibilitySelector from '@/components/admin/VisibilitySelector';
+import {
+    cancelLocalSessionReminder,
+    scheduleLocalSessionReminder,
+    triggerHaptic,
+} from '@/lib/native';
 
 interface SessionModalProps {
     isOpen: boolean;
@@ -24,6 +29,7 @@ interface SessionModalProps {
     session: SessionWithDetails;
     onUpdate: () => void;
     initialTab?: 'details' | 'chat';
+    initialSubTab?: 'players' | 'recordings' | 'photos';
     notificationNotice?: string | null;
     highlightUserId?: string | null;
     onDismissNotice?: () => void;
@@ -35,6 +41,7 @@ export default function SessionModal({
     session,
     onUpdate,
     initialTab = 'details',
+    initialSubTab = 'players',
     notificationNotice = null,
     highlightUserId = null,
     onDismissNotice,
@@ -64,11 +71,13 @@ export default function SessionModal({
     useEffect(() => {
         if (isOpen) {
             setMainTab(initialTab);
-            if (notificationNotice || highlightUserId) {
+            if (initialSubTab) {
+                setSubTab(initialSubTab);
+            } else if (notificationNotice || highlightUserId) {
                 setSubTab('players');
             }
         }
-    }, [isOpen, initialTab, notificationNotice, highlightUserId]);
+    }, [isOpen, initialTab, initialSubTab, notificationNotice, highlightUserId]);
     const [subTab, setSubTab] = useState<'players' | 'recordings' | 'photos' | 'visibility'>('players');
 
     // Visibility State
@@ -231,6 +240,20 @@ export default function SessionModal({
             });
 
             if (response.ok) {
+                void triggerHaptic('success');
+                if (rsvpStatus === 'confirmed') {
+                    const scheduled = await scheduleLocalSessionReminder({
+                        id: session.id,
+                        date: session.date,
+                        start_time: session.start_time,
+                        hoursBefore: 2,
+                    });
+                    if (scheduled) {
+                        toast.success("RSVP confirmed! We'll remind you 2 hours before start time.");
+                    }
+                } else {
+                    void cancelLocalSessionReminder(session.id);
+                }
                 onUpdate();
                 handleClose();
             } else {
@@ -260,6 +283,8 @@ export default function SessionModal({
             });
 
             if (response.ok) {
+                void triggerHaptic('light');
+                void cancelLocalSessionReminder(session.id);
                 onUpdate();
                 handleClose();
             }
@@ -325,6 +350,7 @@ export default function SessionModal({
 
             if (!res.ok) throw new Error('Failed to save metadata');
 
+            void triggerHaptic('success');
             onUpdate();
         } catch (error) {
             console.error('Upload failed:', error);
@@ -360,6 +386,7 @@ export default function SessionModal({
             });
 
             if (res.ok) {
+                void triggerHaptic('success');
                 toast.success('Song added to session');
                 onUpdate();
                 setIsPickerOpen(false);
@@ -418,6 +445,7 @@ export default function SessionModal({
                 });
 
                 if (res.ok) {
+                    void triggerHaptic('success');
                     toast.success(
                         `Added ${recommendedSongs.length} ${recommendedSongs.length === 1 ? 'song' : 'songs'} to this session & Song Library!`
                     );

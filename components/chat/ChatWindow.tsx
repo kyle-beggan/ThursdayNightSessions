@@ -146,7 +146,10 @@ export default function ChatWindow({ sessionId = null, className = '' }: ChatWin
                             <MessageBubble
                                 key={msg.id}
                                 message={msg}
-                                onReact={(emoji) => addReaction(msg.id, emoji)}
+                                onReact={(emoji) => {
+                                    void triggerHaptic('light');
+                                    void addReaction(msg.id, emoji);
+                                }}
                                 onReport={(m) =>
                                     setReportingMessage({
                                         id: m.id,
