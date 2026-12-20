@@ -44,7 +44,8 @@ export async function GET(request: NextRequest) {
 
         const completion = await openai.chat.completions.create({
             messages: [{ role: 'user', content: prompt }],
-            model: 'gpt-3.5-turbo',
+            model: 'gpt-4o-mini',
+            response_format: { type: 'json_object' },
         });
 
         const content = completion.choices[0].message.content;
@@ -69,7 +70,7 @@ export async function GET(request: NextRequest) {
 
         if (err?.status === 429) {
             return NextResponse.json(
-                { error: 'This feature costs actual money. Need to add credits to OpenAI account for this to work.' },
+                { error: 'OpenAI API quota reached. Check billing/credits at platform.openai.com.' },
                 { status: 429 }
             );
         }

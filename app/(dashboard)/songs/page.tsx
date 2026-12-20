@@ -29,9 +29,13 @@ export default function SongsPage() {
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
     const [isFindModalOpen, setIsFindModalOpen] = useState(false);
 
-    const handleAddRecommendedSongs = async (recommendedSongs: { title: string; artist: string; key: string; tempo: string; youtubeUrl: string }[]) => {
+    const handleAddRecommendedSongs = async (
+        recommendedSongs: { title: string; artist: string; key: string; tempo: string; youtubeUrl: string }[],
+        capabilityIds: string[] = []
+    ) => {
         try {
             setLoading(true);
+            let addedCount = 0;
             await Promise.all(
                 recommendedSongs.map(async (song) => {
                     const res = await fetch('/api/songs', {
@@ -43,15 +47,21 @@ export default function SongsPage() {
                             key: song.key,
                             tempo: song.tempo,
                             resource_url: song.youtubeUrl,
+                            capabilities: capabilityIds,
                         }),
                     });
 
-                    if (!res.ok) {
+                    if (res.ok) {
+                        addedCount++;
+                    } else {
                         console.error('Failed to add song:', song.title);
                     }
                 })
             );
             await fetchSongs();
+            if (addedCount > 0) {
+                toast.success(`Added ${addedCount} ${addedCount === 1 ? 'song' : 'songs'} to the library!`);
+            }
         } catch (error) {
             console.error('Error adding recommended songs:', error);
             toast.error('Some songs may not have been added.');
