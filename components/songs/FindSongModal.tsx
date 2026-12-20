@@ -18,7 +18,12 @@ export interface RecommendedSong {
 interface FindSongModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onAddSongs: (songs: RecommendedSong[], capabilityIds: string[]) => void;
+    initialSession?: SessionWithDetails | null;
+    onAddSongs: (
+        songs: RecommendedSong[],
+        capabilityIds: string[],
+        targetSession?: SessionWithDetails | null
+    ) => Promise<void> | void;
 }
 
 const GENRE_OPTIONS = [
@@ -41,7 +46,42 @@ function formatShortSessionDate(dateStr: string): string {
     });
 }
 
-export default function FindSongModal({ isOpen, onClose, onAddSongs }: FindSongModalProps) {
+function extractSessionCapabilities(sess: SessionWithDetails): {
+    ids: string[];
+    names: string[];
+    playerNames: string[];
+} {
+    const coveredMap = new Map<string, string>();
+    const playerNames: string[] = [];
+
+    for (const commitment of sess.commitments || []) {
+        if (commitment.user?.name) {
+            playerNames.push(commitment.user.name.split(' ')[0]);
+        }
+        const caps =
+            commitment.capabilities && commitment.capabilities.length > 0
+                ? commitment.capabilities
+                : commitment.user?.capabilities || [];
+        for (const cap of caps) {
+            if (!cap?.id || !cap?.name) continue;
+            if (cap.name.toLowerCase() === 'hanging out') continue;
+            coveredMap.set(cap.id, cap.name);
+        }
+    }
+
+    return {
+        ids: [...coveredMap.keys()],
+        names: [...coveredMap.values()],
+        playerNames: [...new Set(playerNames)],
+    };
+}
+
+export default function FindSongModal({
+    isOpen,
+    onClose,
+    initialSession = null,
+    onAddSongs,
+}: FindSongModalProps) {
     const [step, setStep] = useState<'capabilities' | 'results'>('capabilities');
     const [capabilities, setCapabilities] = useState<Capability[]>([]);
     const [selectedCapabilities, setSelectedCapabilities] = useState<string[]>([]);
@@ -49,9 +89,11 @@ export default function FindSongModal({ isOpen, onClose, onAddSongs }: FindSongM
     const [selectedGenre, setSelectedGenre] = useState<string>('Any');
     const [isLoadingCaps, setIsLoadingCaps] = useState(false);
 
-    // Upcoming sessions with RSVP'd instruments for 1-click lineup loading
+    // Target session context (either passed from Session Details or chosen via Quick-Load)
     const [upcomingSessions, setUpcomingSessions] = useState<SessionWithDetails[]>([]);
-    const [loadedSessionId, setLoadedSessionId] = useState<string | null>(null);
+    const [targetSession, setTargetSession] = useState<SessionWithDetails | null>(initialSession);
+    const [addToTargetSession, setAddToTargetSession] = useState<boolean>(true);
+    const [isSaving, setIsSaving] = useState(false);
 
     // Recommendations state
     const [recommendations, setRecommendations] = useState<RecommendedSong[]>([]);
@@ -60,12 +102,23 @@ export default function FindSongModal({ isOpen, onClose, onAddSongs }: FindSongM
     const [searchError, setSearchError] = useState<string | null>(null);
     const [selectedSongs, setSelectedSongs] = useState<Set<number>>(new Set());
 
+    const applySessionLineup = useCallback((sess: SessionWithDetails) => {
+        const { ids, names } = extractSessionCapabilities(sess);
+        setSelectedCapabilities(ids);
+        setSelectedCapabilityNames(names);
+        setTargetSession(sess);
+        setAddToTargetSession(true);
+        setSearchError(null);
+    }, []);
+
     const fetchInitialData = useCallback(async () => {
         setIsLoadingCaps(true);
         try {
             const [capsRes, sessionsRes] = await Promise.all([
                 fetch('/api/capabilities'),
-                fetch('/api/sessions', { cache: 'no-store' }),
+                initialSession
+                    ? Promise.resolve(null)
+                    : fetch('/api/sessions', { cache: 'no-store' }),
             ]);
 
             if (capsRes.ok) {
@@ -73,7 +126,7 @@ export default function FindSongModal({ isOpen, onClose, onAddSongs }: FindSongM
                 setCapabilities(data.filter((c) => c.name.toLowerCase() !== 'hanging out'));
             }
 
-            if (sessionsRes.ok) {
+            if (sessionsRes && sessionsRes.ok) {
                 const allSessions = (await sessionsRes.json()) as SessionWithDetails[];
                 const todayStr = new Date().toISOString().split('T')[0];
                 const withRsvps = allSessions
@@ -87,26 +140,35 @@ export default function FindSongModal({ isOpen, onClose, onAddSongs }: FindSongM
         } finally {
             setIsLoadingCaps(false);
         }
-    }, []);
+    }, [initialSession]);
 
     useEffect(() => {
         if (isOpen) {
             void fetchInitialData();
+            if (initialSession) {
+                applySessionLineup(initialSession);
+            }
         } else {
             setStep('capabilities');
             setSelectedCapabilities([]);
             setSelectedCapabilityNames([]);
             setSelectedGenre('Any');
-            setLoadedSessionId(null);
+            setTargetSession(null);
+            setAddToTargetSession(true);
             setRecommendations([]);
             setSeenTitles([]);
             setSelectedSongs(new Set());
             setSearchError(null);
+            setIsSaving(false);
         }
-    }, [isOpen, fetchInitialData]);
+    }, [isOpen, initialSession, fetchInitialData, applySessionLineup]);
 
     const handleCapabilityToggle = (cap: Capability) => {
-        setLoadedSessionId(null);
+        // Keep initialSession context when launched from Session Details so users can tweak instruments
+        // and still add straight to that session; only clear quick-loaded session if not launched from one.
+        if (!initialSession) {
+            setTargetSession(null);
+        }
         if (selectedCapabilities.includes(cap.id)) {
             setSelectedCapabilities((prev) => prev.filter((c) => c !== cap.id));
             setSelectedCapabilityNames((prev) => prev.filter((n) => n !== cap.name));
@@ -116,20 +178,6 @@ export default function FindSongModal({ isOpen, onClose, onAddSongs }: FindSongM
         }
     };
 
-    const handleLoadSessionLineup = (sess: SessionWithDetails) => {
-        const coveredMap = new Map<string, string>();
-        for (const commitment of sess.commitments || []) {
-            for (const cap of commitment.capabilities || []) {
-                if (cap.name.toLowerCase() === 'hanging out') continue;
-                coveredMap.set(cap.id, cap.name);
-            }
-        }
-        setSelectedCapabilities([...coveredMap.keys()]);
-        setSelectedCapabilityNames([...coveredMap.values()]);
-        setLoadedSessionId(sess.id);
-        setSearchError(null);
-    };
-
     const runSearch = async (appendMore = false) => {
         if (selectedCapabilityNames.length === 0 || isSearching) return;
 
@@ -137,13 +185,19 @@ export default function FindSongModal({ isOpen, onClose, onAddSongs }: FindSongM
         setSearchError(null);
 
         try {
+            // Also exclude songs already scheduled on the target session
+            const sessionSongTitles = (targetSession?.songs || []).map((s) => s.song_name);
+            const excludeTitles = [
+                ...new Set([...(appendMore ? seenTitles : []), ...sessionSongTitles]),
+            ];
+
             const res = await fetch('/api/songs/recommend', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     capabilities: selectedCapabilityNames,
                     genre: selectedGenre,
-                    excludeTitles: appendMore ? seenTitles : [],
+                    excludeTitles,
                 }),
             });
 
@@ -177,41 +231,77 @@ export default function FindSongModal({ isOpen, onClose, onAddSongs }: FindSongM
         setSelectedSongs(newSelected);
     };
 
-    const handleConfirmAdd = () => {
+    const handleConfirmAdd = async () => {
+        if (isSaving) return;
         const songsToAdd = recommendations.filter((_, index) => selectedSongs.has(index));
-        onAddSongs(songsToAdd, selectedCapabilities);
-        onClose();
+        if (songsToAdd.length === 0) return;
+
+        setIsSaving(true);
+        try {
+            const sessionToAttach = targetSession && addToTargetSession ? targetSession : null;
+            await onAddSongs(songsToAdd, selectedCapabilities, sessionToAttach);
+            onClose();
+        } finally {
+            setIsSaving(false);
+        }
     };
+
+    const sessionSummary = targetSession ? extractSessionCapabilities(targetSession) : null;
+    const formattedTargetDate = targetSession ? formatShortSessionDate(targetSession.date) : null;
 
     return (
         <Modal
             isOpen={isOpen}
             onClose={onClose}
-            title={step === 'capabilities' ? 'Find Cover Songs by Instrument' : 'Recommended Cover Songs'}
+            title={
+                step === 'capabilities'
+                    ? formattedTargetDate && initialSession
+                        ? `Find Songs • ${formattedTargetDate}`
+                        : 'Find Cover Songs by Instrument'
+                    : formattedTargetDate && targetSession
+                      ? `Recommended Songs • ${formattedTargetDate}`
+                      : 'Recommended Cover Songs'
+            }
             size="xl"
         >
             <div>
                 {step === 'capabilities' ? (
                     <>
                         <p className="text-text-secondary text-sm mb-4">
-                            Pick the instruments you have covered (or load a lineup from an upcoming session) and AI will suggest cover songs tailored to your band.
+                            Pick the instruments you have covered and AI will suggest cover songs tailored to your band.
                         </p>
 
-                        {/* Quick-load from Upcoming Session RSVPs */}
-                        {upcomingSessions.length > 0 && (
+                        {/* Session Lineup Banner when launched from Session Details */}
+                        {initialSession && sessionSummary && (
+                            <div className="mb-4 p-3 rounded-xl bg-primary/10 border border-primary/40">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="text-xs font-semibold uppercase tracking-wider text-primary">
+                                        📅 Lineup Pre-Selected from {formattedTargetDate}
+                                    </div>
+                                    <span className="text-xs text-text-secondary">
+                                        {sessionSummary.playerNames.length > 0
+                                            ? `Players: ${sessionSummary.playerNames.join(', ')}`
+                                            : 'No players RSVP’d yet — pick instruments below'}
+                                    </span>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Quick-load from Upcoming Session RSVPs (when launched from Song Library) */}
+                        {!initialSession && upcomingSessions.length > 0 && (
                             <div className="mb-4 p-3 rounded-xl bg-surface-secondary/50 border border-border">
                                 <div className="text-xs font-semibold uppercase tracking-wider text-text-secondary mb-2">
                                     Quick-Load from Upcoming Session RSVPs
                                 </div>
                                 <div className="flex flex-wrap gap-2">
                                     {upcomingSessions.map((sess) => {
-                                        const isLoaded = loadedSessionId === sess.id;
+                                        const isLoaded = targetSession?.id === sess.id;
                                         const playerCount = sess.commitments?.length || 0;
                                         return (
                                             <button
                                                 key={sess.id}
                                                 type="button"
-                                                onClick={() => handleLoadSessionLineup(sess)}
+                                                onClick={() => applySessionLineup(sess)}
                                                 className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                                                     isLoaded
                                                         ? 'bg-primary text-white border-primary'
@@ -315,7 +405,7 @@ export default function FindSongModal({ isOpen, onClose, onAddSongs }: FindSongM
                                 <span className="text-text-primary font-medium capitalize">
                                     {selectedCapabilityNames.join(', ')}
                                 </span>
-                                {selectedGenre !== 'Any' ? ` • ${selectedGenre}` : ''}. Select songs to add to the library:
+                                {selectedGenre !== 'Any' ? ` • ${selectedGenre}` : ''}. Select songs to add:
                             </p>
                         </div>
 
@@ -325,7 +415,7 @@ export default function FindSongModal({ isOpen, onClose, onAddSongs }: FindSongM
                             </div>
                         )}
 
-                        <div className="space-y-3 max-h-[420px] overflow-y-auto mb-6 pr-1">
+                        <div className="space-y-3 max-h-[380px] overflow-y-auto mb-4 pr-1">
                             {recommendations.map((song, index) => {
                                 const isSelected = selectedSongs.has(index);
                                 return (
@@ -384,30 +474,51 @@ export default function FindSongModal({ isOpen, onClose, onAddSongs }: FindSongM
                             })}
                         </div>
 
+                        {/* Direct-to-session toggle when a session is in context */}
+                        {targetSession && formattedTargetDate && (
+                            <label className="flex items-center gap-2.5 mb-4 px-3 py-2.5 rounded-xl bg-primary/10 border border-primary/35 cursor-pointer select-none">
+                                <input
+                                    type="checkbox"
+                                    checked={addToTargetSession}
+                                    onChange={(e) => setAddToTargetSession(e.target.checked)}
+                                    className="w-4 h-4 accent-primary rounded cursor-pointer"
+                                />
+                                <span className="text-xs md:text-sm text-text-primary font-medium">
+                                    Add directly to{' '}
+                                    <span className="text-primary font-semibold">{formattedTargetDate}</span>{' '}
+                                    session <span className="text-text-secondary font-normal">(also saves to Song Library)</span>
+                                </span>
+                            </label>
+                        )}
+
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-border">
                             <div className="flex items-center gap-2">
                                 <Button
                                     onClick={() => setStep('capabilities')}
                                     variant="ghost"
                                     className="text-text-secondary"
-                                    disabled={isSearching}
+                                    disabled={isSearching || isSaving}
                                 >
                                     Back
                                 </Button>
                                 <Button
                                     onClick={() => void runSearch(true)}
                                     variant="secondary"
-                                    disabled={isSearching}
+                                    disabled={isSearching || isSaving}
                                 >
                                     {isSearching ? 'Finding More...' : 'Find More'}
                                 </Button>
                             </div>
                             <Button
-                                onClick={handleConfirmAdd}
-                                disabled={selectedSongs.size === 0 || isSearching}
+                                onClick={() => void handleConfirmAdd()}
+                                disabled={selectedSongs.size === 0 || isSearching || isSaving}
                                 variant="primary"
                             >
-                                Add Selected ({selectedSongs.size})
+                                {isSaving
+                                    ? 'Adding...'
+                                    : targetSession && addToTargetSession
+                                      ? `Add to Session (${selectedSongs.size})`
+                                      : `Add to Library (${selectedSongs.size})`}
                             </Button>
                         </div>
                     </>

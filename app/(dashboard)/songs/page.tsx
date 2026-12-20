@@ -31,7 +31,8 @@ export default function SongsPage() {
 
     const handleAddRecommendedSongs = async (
         recommendedSongs: { title: string; artist: string; key: string; tempo: string; youtubeUrl: string }[],
-        capabilityIds: string[] = []
+        capabilityIds: string[] = [],
+        targetSession?: SessionWithDetails | null
     ) => {
         try {
             setLoading(true);
@@ -58,9 +59,37 @@ export default function SongsPage() {
                     }
                 })
             );
+
+            let addedToSession = false;
+            if (targetSession) {
+                const currentSongs = targetSession.songs || [];
+                const existingNames = new Set(
+                    currentSongs.map((s) => s.song_name.trim().toLowerCase())
+                );
+                const additions = recommendedSongs
+                    .filter((s) => !existingNames.has(s.title.trim().toLowerCase()))
+                    .map((s) => ({ song_name: s.title, song_url: s.youtubeUrl }));
+
+                const newSongs = [
+                    ...currentSongs.map((s) => ({ song_name: s.song_name, song_url: s.song_url })),
+                    ...additions,
+                ];
+
+                const patchRes = await fetch(`/api/sessions/${targetSession.id}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ songs: newSongs }),
+                });
+                addedToSession = patchRes.ok;
+            }
+
             await fetchSongs();
             if (addedCount > 0) {
-                toast.success(`Added ${addedCount} ${addedCount === 1 ? 'song' : 'songs'} to the library!`);
+                toast.success(
+                    addedToSession
+                        ? `Added ${addedCount} ${addedCount === 1 ? 'song' : 'songs'} to the session & Song Library!`
+                        : `Added ${addedCount} ${addedCount === 1 ? 'song' : 'songs'} to the library!`
+                );
             }
         } catch (error) {
             console.error('Error adding recommended songs:', error);

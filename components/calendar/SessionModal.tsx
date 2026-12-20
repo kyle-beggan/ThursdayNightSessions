@@ -1,5 +1,9 @@
 import { useState, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import ChatWindow from '@/components/chat/ChatWindow';
+import type { RecommendedSong } from '@/components/songs/FindSongModal';
+
+const FindSongModal = dynamic(() => import('@/components/songs/FindSongModal'), { ssr: false });
 import { FaInfoCircle, FaComments, FaUserFriends, FaMicrophone, FaCamera, FaEye } from 'react-icons/fa';
 import { useSession } from 'next-auth/react';
 import { useConfirm } from '@/providers/ConfirmProvider';
@@ -54,6 +58,7 @@ export default function SessionModal({
     const [isLoadingCapabilities, setIsLoadingCapabilities] = useState(false);
     const [isUploading, setIsUploading] = useState(false);
     const [uploadError, setUploadError] = useState<string | null>(null);
+    const [isFindSongModalOpen, setIsFindSongModalOpen] = useState(false);
     const [mainTab, setMainTab] = useState<'details' | 'chat'>(initialTab);
 
     useEffect(() => {
@@ -266,6 +271,7 @@ export default function SessionModal({
     };
 
     const handleClose = () => {
+        if (isFindSongModalOpen) return;
         setStep('details');
         setSelectedCapabilities([]);
         setIsPickerOpen(false);
@@ -366,6 +372,70 @@ export default function SessionModal({
         }
     };
 
+    const handleAddRecommendedSongs = async (
+        recommendedSongs: RecommendedSong[],
+        capabilityIds: string[],
+        targetSession?: SessionWithDetails | null
+    ) => {
+        try {
+            // 1. Save each recommended song to the Song Library (with matched instrument requirements)
+            await Promise.all(
+                recommendedSongs.map((song) =>
+                    fetch('/api/songs', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            title: song.title,
+                            artist: song.artist,
+                            key: song.key,
+                            tempo: song.tempo,
+                            resource_url: song.youtubeUrl,
+                            capabilities: capabilityIds,
+                        }),
+                    })
+                )
+            );
+
+            // 2. If user opted to add directly to this session, attach them to session_songs
+            if (targetSession) {
+                const currentSongs = session.songs || [];
+                const existingNames = new Set(
+                    currentSongs.map((s) => s.song_name.trim().toLowerCase())
+                );
+                const additions = recommendedSongs
+                    .filter((s) => !existingNames.has(s.title.trim().toLowerCase()))
+                    .map((s) => ({ song_name: s.title, song_url: s.youtubeUrl }));
+
+                const newSongs = [
+                    ...currentSongs.map((s) => ({ song_name: s.song_name, song_url: s.song_url })),
+                    ...additions,
+                ];
+
+                const res = await fetch(`/api/sessions/${session.id}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ songs: newSongs }),
+                });
+
+                if (res.ok) {
+                    toast.success(
+                        `Added ${recommendedSongs.length} ${recommendedSongs.length === 1 ? 'song' : 'songs'} to this session & Song Library!`
+                    );
+                    onUpdate();
+                } else {
+                    toast.error('Saved to Song Library, but failed to add to session.');
+                }
+            } else {
+                toast.success(
+                    `Added ${recommendedSongs.length} ${recommendedSongs.length === 1 ? 'song' : 'songs'} to Song Library!`
+                );
+            }
+        } catch (error) {
+            console.error('Error adding recommended songs:', error);
+            toast.error('Failed to add recommended songs.');
+        }
+    };
+
     const handleRemoveSong = async (songName: string) => {
         if (!await confirm({
             title: 'Remove Song',
@@ -445,6 +515,7 @@ export default function SessionModal({
     };
 
     return (
+        <>
         <Modal isOpen={isOpen} onClose={handleClose} title={step === 'details' ? "Session Details" : "Confirm RSVP"} size="xl" className="!p-5 h-[85vh] md:h-[80vh] flex flex-col">
             <div className="flex-1 flex flex-col min-h-0" onClick={(e) => e.stopPropagation()}>
                 {step === 'details' && (
@@ -538,16 +609,27 @@ export default function SessionModal({
 
                                 {/* Songs */}
                                 <div className="flex-1 min-h-[120px]">
-                                    <div className="flex items-center justify-between mb-2 pt-[20px]">
+                                    <div className="flex items-center justify-between mb-2 pt-[20px] gap-2">
                                         <h4 className="text-base font-bold text-text-primary">Songs</h4>
-                                        {isAdmin && !isPickerOpen && (
-                                            <button
-                                                type="button"
-                                                className="cursor-pointer inline-flex items-center justify-center rounded-lg font-medium transition-colors text-xs h-6 px-2 text-primary bg-surface border border-border hover:bg-primary/10"
-                                                onClick={() => setIsPickerOpen(true)}
-                                            >
-                                                + Add Song
-                                            </button>
+                                        {!isPickerOpen && (
+                                            <div className="flex items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    className="cursor-pointer inline-flex items-center justify-center rounded-lg font-medium transition-colors text-xs h-6 px-2 text-primary bg-surface border border-border hover:bg-primary/10"
+                                                    onClick={() => setIsFindSongModalOpen(true)}
+                                                >
+                                                    ✨ Find Songs
+                                                </button>
+                                                {isAdmin && (
+                                                    <button
+                                                        type="button"
+                                                        className="cursor-pointer inline-flex items-center justify-center rounded-lg font-medium transition-colors text-xs h-6 px-2 text-primary bg-surface border border-border hover:bg-primary/10"
+                                                        onClick={() => setIsPickerOpen(true)}
+                                                    >
+                                                        + Add Song
+                                                    </button>
+                                                )}
+                                            </div>
                                         )}
                                     </div>
 
@@ -1005,6 +1087,14 @@ export default function SessionModal({
                 }
             </div >
         </Modal >
-
+        {isFindSongModalOpen && (
+            <FindSongModal
+                isOpen={isFindSongModalOpen}
+                onClose={() => setIsFindSongModalOpen(false)}
+                initialSession={session}
+                onAddSongs={handleAddRecommendedSongs}
+            />
+        )}
+        </>
     );
 }
