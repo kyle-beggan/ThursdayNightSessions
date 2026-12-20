@@ -6,10 +6,8 @@ import { useSession } from 'next-auth/react';
 import { SessionWithDetails } from '@/lib/types';
 import { format } from 'date-fns';
 import CapabilityIcon from '@/components/ui/CapabilityIcon';
-import { useToast } from '@/hooks/useToast';
 
 const CandidateListModal = dynamic(() => import('./CandidateListModal'), { ssr: false });
-const RemindPreviewModal = dynamic(() => import('./RemindPreviewModal'), { ssr: false });
 
 interface SessionIndicatorProps {
     session: SessionWithDetails;
@@ -28,15 +26,12 @@ const toProperCase = (str: string) => {
 
 const SessionIndicator = memo(function SessionIndicator({ session, onClick, className, onDelete }: SessionIndicatorProps) {
     const { data: authSession } = useSession();
-    const toast = useToast();
 
     const [candidateModal, setCandidateModal] = useState<{ isOpen: boolean; capabilityId: string | null; capabilityName: string | null }>({
         isOpen: false,
         capabilityId: null,
         capabilityName: null,
     });
-    const [isRemindModalOpen, setIsRemindModalOpen] = useState(false);
-    const [isSendingRemind, setIsSendingRemind] = useState(false);
 
     const committedCount = session.commitments?.length || 0;
     const isAdmin = authSession?.user?.userType === 'admin';
@@ -45,44 +40,6 @@ const SessionIndicator = memo(function SessionIndicator({ session, onClick, clas
         () => new Set(session.commitments?.flatMap(c => c.capabilities?.map(cap => cap.id)) || []),
         [session.commitments]
     );
-
-    const handleRemindClick = (e: React.MouseEvent) => {
-        e.stopPropagation();
-        setIsRemindModalOpen(true);
-    };
-
-    const handleSendRemind = async (message: string) => {
-        setIsSendingRemind(true);
-        try {
-            const res = await fetch('/api/notify/remind', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    sessionId: session.id,
-                    message: message
-                })
-            });
-
-            const data = await res.json();
-
-            if (res.ok) {
-                if (data.sentCount > 0) {
-                    toast.success(`Sent text to ${data.sentCount} players!`);
-                } else {
-                    toast.info(data.message || 'No texts sent (no valid phone numbers found).');
-                }
-                setIsRemindModalOpen(false);
-            } else {
-                toast.error(data.error || 'Failed to send text.');
-                if (data.details) console.error(data.details);
-            }
-        } catch (error) {
-            console.error('Error sending text:', error);
-            toast.error('An error occurred while sending text.');
-        } finally {
-            setIsSendingRemind(false);
-        }
-    };
 
     const handleMissingCapabilityClick = (e: React.MouseEvent, capId: string, capName: string) => {
         e.stopPropagation(); // Prevent opening session details
@@ -172,16 +129,6 @@ const SessionIndicator = memo(function SessionIndicator({ session, onClick, clas
                                                     </div>
                                                 )}
                                             </div>
-                                            {/* Text Button (First Song Only) */}
-                                            {i === 0 && (
-                                                <div
-                                                    onClick={handleRemindClick}
-                                                    className="shrink-0 ml-2 px-2 py-0.5 bg-purple-600 hover:bg-purple-700 text-white text-[10px] font-bold uppercase rounded cursor-pointer transition-colors"
-                                                    title="Send text message to all RSVP'd players"
-                                                >
-                                                    Text
-                                                </div>
-                                            )}
                                         </div>
                                         {/* Song Capabilities */}
                                         {song.capabilities && song.capabilities.length > 0 && (
@@ -217,15 +164,6 @@ const SessionIndicator = memo(function SessionIndicator({ session, onClick, clas
                         ) : (
                             <div className="text-xs text-text-secondary/60 italic flex items-center gap-1.5">
                                 <span className="text-[10px] bg-white text-black rounded px-1 py-0.5 not-italic">🎵</span> Songs TBD
-                                {committedCount > 0 && (
-                                    <div
-                                        onClick={handleRemindClick}
-                                        className="ml-auto px-2 py-0.5 bg-purple-600 hover:bg-purple-700 text-white text-[10px] font-bold uppercase rounded cursor-pointer transition-colors not-italic"
-                                        title="Send text message to all RSVP'd players"
-                                    >
-                                        Text
-                                    </div>
-                                )}
                             </div>
                         )}
                     </div>
@@ -278,15 +216,6 @@ const SessionIndicator = memo(function SessionIndicator({ session, onClick, clas
                         timeFormatted: format(new Date(`2000-01-01T${session.start_time}`), 'h:mm a'),
                         songCount: session.songs?.length || 0,
                     }}
-                />
-            )}
-            {isRemindModalOpen && (
-                <RemindPreviewModal
-                    isOpen={isRemindModalOpen}
-                    onClose={() => setIsRemindModalOpen(false)}
-                    session={session}
-                    onSend={handleSendRemind}
-                    isSending={isSendingRemind}
                 />
             )}
         </>
